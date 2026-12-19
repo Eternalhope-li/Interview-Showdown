@@ -1,0 +1,98 @@
+[
+  {
+    "cue": "Hover",
+    "resource": "Assets/Resources/Audio/ui_hover.ogg",
+    "sourcePack": "UI Audio",
+    "sourcePage": "https://kenney.nl/assets/ui-audio",
+    "originalFile": "rollover1.ogg",
+    "sha256": "4eb47e2e1540c44847b47a89825e21335c820a4e54cacf8c4c1eb5100e36af42"
+  },
+  {
+    "cue": "Click",
+    "resource": "Assets/Resources/Audio/ui_click.ogg",
+    "sourcePack": "UI Audio",
+    "sourcePage": "https://kenney.nl/assets/ui-audio",
+    "originalFile": "click3.ogg",
+    "sha256": "e3e7fc7ccd9c5cfdf77bffa05aee10d4973812076c76dc889ba2b16ea434127f"
+  },
+  {
+    "cue": "CardGrab",
+    "resource": "Assets/Resources/Audio/card_grab.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "scratch_002.ogg",
+    "sha256": "2b07edafc1f3f49c4813f2b0ae9481c566c1f9962a22d5f5b79da7111e058e56"
+  },
+  {
+    "cue": "CardReady",
+    "resource": "Assets/Resources/Audio/card_ready.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "select_002.ogg",
+    "sha256": "4cc6ac5341b9b2c86fef80c347de028e9ab9f2e037586ac7d9fa59a403a1c012"
+  },
+  {
+    "cue": "CardRelease",
+    "resource": "Assets/Resources/Audio/card_release.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "drop_001.ogg",
+    "sha256": "692ee3a6f1821402ca649ff735bee9591dc4846c8098fc7d6a90fd15fa57c1af"
+  },
+  {
+    "cue": "CardReturn",
+    "resource": "Assets/Resources/Audio/card_return.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "back_001.ogg",
+    "sha256": "07db973f79f6ae0f2edc34561e7592e24d0577455919fb602cb8ecc0da991dcf"
+  },
+  {
+    "cue": "ReactionApproving",
+    "resource": "Assets/Resources/Audio/reaction_approving.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "confirmation_002.ogg",
+    "sha256": "33b17a9a9a2397c62b285c52c33a907fdffb476909c99e42dde603f6a7a8b12c"
+  },
+  {
+    "cue": "ReactionCurious",
+    "resource": "Assets/Resources/Audio/reaction_curious.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "question_002.ogg",
+    "sha256": "46056f10c70dda860e93bd27b66f4d33c0b7154eff28def06471b50028efa5b3"
+  },
+  {
+    "cue": "ReactionSkeptical",
+    "resource": "Assets/Resources/Audio/reaction_skeptical.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "back_002.ogg",
+    "sha256": "61581c58194e3f19f531072edabbc344204c7e0a2887b8ededce4357bcf09195"
+  },
+  {
+    "cue": "ReactionAlarmed",
+    "resource": "Assets/Resources/Audio/reaction_alarmed.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "error_003.ogg",
+    "sha256": "885b28175c7b511118bcffab95675b48bbac9005cf6514656ebdad979276b3ab"
+  },
+  {
+    "cue": "ReactionDispleased",
+    "resource": "Assets/Resources/Audio/reaction_displeased.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "error_001.ogg",
+    "sha256": "46e67425d16339772e8d328fb36a49426c9467418686e11beeb71ff84b0f6433"
+  },
+  {
+    "cue": "Impact",
+    "resource": "Assets/Resources/Audio/impact.ogg",
+    "sourcePack": "Interface Sounds",
+    "sourcePage": "https://kenney.nl/assets/interface-sounds",
+    "originalFile": "bong_001.ogg",
+    "sha256": "d21d0f0b782445db579d11e2506b24cd1ac9d664ee33aeaf807761aa7b6fd710"
+  }
+]

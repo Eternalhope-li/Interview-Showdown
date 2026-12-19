@@ -1,0 +1,22 @@
+[
+  {
+    "mode": "Lobby",
+    "title": "Bossa Nova",
+    "author": "Joth",
+    "sourcePage": "https://opengameart.org/content/bossa-nova",
+    "license": "CC0 1.0",
+    "originalFile": "8bit Bossa.mp3",
+    "resource": "Assets/Resources/Audio/bgm_lobby.mp3",
+    "sha256": "0ee835fd279ac5fa15f9346744cbafc2ba800c1c0671b78ca9abe2b4353402f7"
+  },
+  {
+    "mode": "Interview",
+    "title": "Spy Loop",
+    "author": "wipics",
+    "sourcePage": "https://opengameart.org/content/spy-loop",
+    "license": "CC0 1.0",
+    "originalFile": "Spy.mp3",
+    "resource": "Assets/Resources/Audio/bgm_interview.mp3",
+    "sha256": "ae206e485393f06f9f9d087357b0ef117bf36035bfa9c8e451b2a343a03a8547"
+  }
+]
