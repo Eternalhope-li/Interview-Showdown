@@ -9,6 +9,48 @@ namespace InterviewSimulator.UI
     {
         private PlayerProfileStore profileStore;
         private bool legacyKeysPendingCleanup;
+        private bool savePending;
+        private RectTransform saveWarning;
+
+        private void LateUpdate()
+        {
+            if (!savePending || canvas == null)
+            {
+                return;
+            }
+            if (saveWarning == null)
+            {
+                saveWarning = UiFactory.Place(canvas.transform, "SaveWarning", 0f, 0f, 500f, 36f);
+                saveWarning.anchorMin = saveWarning.anchorMax = new Vector2(0.5f, 1f);
+                saveWarning.pivot = new Vector2(0.5f, 1f);
+                saveWarning.anchoredPosition = new Vector2(0f, -8f);
+                saveWarning.gameObject.AddComponent<UnityEngine.UI.Image>().color = UiFactory.Crimson;
+                UiFactory.Text(saveWarning, "Message", "存档写入失败，当前进度仅保留在本次游戏中  ·  点击重试",
+                    0f, 0f, 500f, 36f, 15, UiFactory.White, font, TextAnchor.MiddleCenter, FontStyle.Bold);
+                saveWarning.gameObject.AddComponent<UnityEngine.UI.Button>().onClick.AddListener(
+                    delegate { PersistProfile(); });
+            }
+            if (saveWarning.GetSiblingIndex() != canvas.transform.childCount - 1)
+            {
+                saveWarning.SetAsLastSibling();
+            }
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused && savePending)
+            {
+                PersistProfile();
+            }
+        }
+
+        private void OnApplicationQuit()
+        {
+            if (savePending)
+            {
+                PersistProfile();
+            }
+        }
 
         private PlayerProfileData Profile
         {
@@ -21,6 +63,7 @@ namespace InterviewSimulator.UI
             LegacyProfileSnapshot legacy = LegacyProfileReader.Read();
             legacyKeysPendingCleanup = legacy.HasAnyData;
             PlayerProfileLoadOutcome outcome = profileStore.LoadOrMigrate(legacy);
+            savePending = outcome == PlayerProfileLoadOutcome.MigrationNotSaved;
             if (outcome == PlayerProfileLoadOutcome.MigratedLegacy)
             {
                 ClearLegacyKeys();
@@ -39,7 +82,13 @@ namespace InterviewSimulator.UI
             if (saved)
             {
                 ClearLegacyKeys();
+                if (saveWarning != null)
+                {
+                    Destroy(saveWarning.gameObject);
+                    saveWarning = null;
+                }
             }
+            savePending = !saved;
             return saved;
         }
 
@@ -56,11 +105,7 @@ namespace InterviewSimulator.UI
         private void ResetProgress()
         {
             PlayerProfileRules.ResetProgress(Profile);
-            bool saved = profileStore.Save();
-            if (saved)
-            {
-                ClearLegacyKeys();
-            }
+            PersistProfile();
             currentLevelIndex = -1;
             currentLevel = null;
             currentRunPassed = false;
@@ -138,10 +183,7 @@ namespace InterviewSimulator.UI
                 Debug.LogError("结局记录数据无效，未写入档案：" + endingData.Id + " / " + offer);
                 return;
             }
-            if (profileStore.Save())
-            {
-                ClearLegacyKeys();
-            }
+            PersistProfile();
         }
     }
 }

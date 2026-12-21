@@ -198,6 +198,22 @@ namespace InterviewSimulator.Core
     {
         public string Topic;
         public string Stamp;
+        public string CheckPoint;
+        public string EvidenceLine;
+        public string WrongEvidence;
+        public string BoundaryLine;
+        public bool Reopened;
+        public bool NeedsBoundary;
+        public bool PreferDirect;
+        public string WeakTest;
+        public bool HasRubric { get { return !string.IsNullOrEmpty(Challenge) && !string.IsNullOrEmpty(EvidenceLine); } }
+        public bool Fits(AnswerKind kind)
+        {
+            if (!HasRubric || kind == AnswerKind.Stretch) return false;
+            return kind == ((!string.IsNullOrEmpty(WrongEvidence) ? PreferDirect : NeedsBoundary)
+                ? AnswerKind.Honest : AnswerKind.Polish);
+        }
+        public string Challenge;
         public string Target;
         public string Prompt;
         public AnswerOptionData Honest;
@@ -223,6 +239,12 @@ namespace InterviewSimulator.Core
             {
                 Topic = Topic,
                 Stamp = Stamp,
+                CheckPoint = CheckPoint,
+                EvidenceLine = EvidenceLine,
+                WrongEvidence = WrongEvidence,
+                BoundaryLine = BoundaryLine,
+                Reopened = Reopened, NeedsBoundary = NeedsBoundary, PreferDirect = PreferDirect, WeakTest = WeakTest,
+                Challenge = Challenge,
                 Target = Target,
                 Prompt = Prompt,
                 Honest = Honest == null ? null : Honest.Clone(),
@@ -355,6 +377,7 @@ namespace InterviewSimulator.Core
     [Serializable]
     public sealed class ResumeData
     {
+        public string Family;
         public string Id;
         public string Role;
         public string Company;
@@ -382,7 +405,12 @@ namespace InterviewSimulator.Core
         public string Target;
         public string Topic;
         public string Annotation;
+        public bool OffTopic;
         public string FollowUpId;
+        public StatDelta ActualDelta;
+        public string Response;
+        public string Review;
+        public string Probe;
         public StatDelta Delta;
         public string Mechanism;
         public int PressureDelta;
@@ -399,6 +427,9 @@ namespace InterviewSimulator.Core
         public StatDelta MainDelta;
         public FollowUpData FollowUp;
         public string ProbeQuestion;
+        public string Reaction;
+        public bool MatchedProof;
+        public StatDelta ActualDelta;
         public string Mechanism;
         public string AdjustmentLabel;
         public int PressureDelta;

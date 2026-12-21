@@ -525,7 +525,8 @@ namespace InterviewSimulator.UI
 
         private static Sprite CreateRoundedSprite(int radius)
         {
-            int size = radius * 2 + 3;
+            radius *= 2;
+            int size = radius * 2 + 6;
             Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
             texture.name = "RoundedRect_" + radius;
             texture.wrapMode = TextureWrapMode.Clamp;
@@ -553,10 +554,10 @@ namespace InterviewSimulator.UI
                 texture,
                 new Rect(0f, 0f, size, size),
                 new Vector2(0.5f, 0.5f),
-                100f,
+                200f,
                 0,
                 SpriteMeshType.FullRect,
-                new Vector4(radius + 1, radius + 1, radius + 1, radius + 1));
+                new Vector4(radius + 2, radius + 2, radius + 2, radius + 2));
             sprite.name = texture.name;
             sprite.hideFlags = HideFlags.HideAndDontSave;
             return sprite;
@@ -578,7 +579,8 @@ namespace InterviewSimulator.UI
 
         private static Sprite CreateCutSprite(int cut)
         {
-            int size = cut * 2 + 9;
+            cut *= 2;
+            int size = cut * 2 + 18;
             Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
             texture.name = "CutPanel_" + cut;
             texture.wrapMode = TextureWrapMode.Clamp;
@@ -602,12 +604,12 @@ namespace InterviewSimulator.UI
             }
             texture.SetPixels(pixels);
             texture.Apply(false, true);
-            float borderPx = cut + 2f;
+            float borderPx = cut + 4f;
             Sprite sprite = Sprite.Create(
                 texture,
                 new Rect(0f, 0f, size, size),
                 new Vector2(0.5f, 0.5f),
-                100f,
+                200f,
                 0,
                 SpriteMeshType.FullRect,
                 new Vector4(borderPx, borderPx, borderPx, borderPx));
@@ -1028,6 +1030,8 @@ namespace InterviewSimulator.UI
             ApplyPerformanceBudget(true);
         }
 
+        private float nextAmbientUpdate;
+
         private void ApplyPerformanceBudget(bool writeHiddenElements)
         {
             activeDriftCount = Mathf.Min(
@@ -1064,6 +1068,12 @@ namespace InterviewSimulator.UI
 
         private void Update()
         {
+            // Ambient decoration can update less often without throttling input or card motion.
+            if (UiSettings.PerformanceTier <= 0 && Time.unscaledTime < nextAmbientUpdate)
+            {
+                return;
+            }
+            nextAmbientUpdate = Time.unscaledTime + 0.032f;
             float motion = Mathf.Lerp(0.38f, 1.16f, Mathf.InverseLerp(0.5f, 1.2f, UiSettings.MotionScale));
             float now = Time.unscaledTime;
             ApplyPerformanceBudget(false);
@@ -1546,6 +1556,7 @@ namespace InterviewSimulator.UI
 
     public sealed class HoverPreviewRelay : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
     {
+        public Action BuildContent;
         public RectTransform PreviewRoot;
         public CanvasGroup PreviewGroup;
         private bool hiddenByDrag;
@@ -1598,6 +1609,11 @@ namespace InterviewSimulator.UI
 
         private void ShowInspect()
         {
+            if (BuildContent != null)
+            {
+                BuildContent();
+                BuildContent = null;
+            }
             CaptureRest();
             PreviewRoot.SetAsLastSibling();
             targetProgress = 1f;
@@ -1642,6 +1658,10 @@ namespace InterviewSimulator.UI
         private void Update()
         {
             if (PreviewGroup == null || PreviewRoot == null)
+            {
+                return;
+            }
+            if (progress == targetProgress)
             {
                 return;
             }
@@ -1699,7 +1719,7 @@ namespace InterviewSimulator.UI
         public CanvasGroup InspectGroup;
         public UnityAction Commit;
         public Func<bool> CanCommit;
-        public float ReleaseThreshold = 118f;
+        public float ReleaseThreshold = 92f;
         public float MaxUpwardTravel = 210f;
         public int HomeSiblingIndex = -1;
 
@@ -1871,7 +1891,7 @@ namespace InterviewSimulator.UI
             }
             activeGhostCount = 0;
 
-            startPointer = PointerToSurface(eventData);
+            startPointer = PointerToSurface(eventData, true);
             startPosition = Target.anchoredPosition;
             startScale = Target.localScale;
             startEuler = Target.localEulerAngles;
@@ -1945,6 +1965,7 @@ namespace InterviewSimulator.UI
             {
                 return;
             }
+            ready = PointerToSurface(eventData).y - startPointer.y >= ReleaseThreshold;
             dragging = false;
             bool allowed = CanCommit == null || CanCommit();
             if (ready && allowed && Commit != null)
@@ -1962,12 +1983,12 @@ namespace InterviewSimulator.UI
             BeginReturn();
         }
 
-        private Vector2 PointerToSurface(PointerEventData eventData)
+        private Vector2 PointerToSurface(PointerEventData eventData, bool origin = false)
         {
             Vector2 point;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 DragSurface,
-                eventData.position,
+                origin ? eventData.pressPosition : eventData.position,
                 eventData.pressEventCamera,
                 out point);
             return point;
@@ -1984,7 +2005,7 @@ namespace InterviewSimulator.UI
             if (ReleaseLine != null)
             {
                 Color pulseColor = Color.Lerp(lineBaseColor, readyColor, eased);
-                pulseColor.a = Mathf.Clamp01(lineBaseColor.a + readyPulse * 0.06f);
+                pulseColor.a = Mathf.Clamp01(lineBaseColor.a + eased * 0.64f + readyPulse * 0.24f);
                 ReleaseLine.color = pulseColor;
             }
             if (HintLabel != null)
@@ -2054,7 +2075,7 @@ namespace InterviewSimulator.UI
                 if (ghostClock <= 0f)
                 {
                     SpawnGhost();
-                    ghostClock = Mathf.Lerp(0.052f, 0.032f, Mathf.InverseLerp(0.5f, 1.2f, UiSettings.MotionScale));
+                    ghostClock = UiSettings.PerformanceTier <= 0 ? 0.09f : Mathf.Lerp(0.052f, 0.032f, Mathf.InverseLerp(0.5f, 1.2f, UiSettings.MotionScale));
                 }
                 if (readyPulse > 0f)
                 {
@@ -2124,7 +2145,7 @@ namespace InterviewSimulator.UI
 
         private void SpawnGhost()
         {
-            if (Target == null || ghostRects == null || UiSettings.PerformanceTier <= 0 && ghostCursor % 2 == 1)
+            if (Target == null || ghostRects == null)
             {
                 return;
             }

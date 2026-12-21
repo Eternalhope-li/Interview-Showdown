@@ -14,8 +14,8 @@ namespace InterviewSimulator.EditorTools
     public static class ProjectBuilder
     {
         private const string ScenePath = "Assets/Scenes/Main.unity";
-        private const string BuildPath = "Builds/Windows/面试模拟器.exe";
-        private const string AndroidBuildPath = "Builds/Android/面试模拟器.apk";
+        private static string BuildPath => Environment.GetEnvironmentVariable("INTERVIEW_WINDOWS_OUTPUT") ?? "Builds/Windows/面试对决.exe";
+        private const string AndroidBuildPath = "Builds/Android/面试对决.apk";
         private const string ApplicationId = "com.interviewsimulator.game";
 
         [InitializeOnLoadMethod]
@@ -56,11 +56,11 @@ namespace InterviewSimulator.EditorTools
                 new EditorBuildSettingsScene(ScenePath, true)
             };
 
-            PlayerSettings.productName = "面试模拟器";
+            PlayerSettings.productName = "面试对决";
             PlayerSettings.companyName = "Interview Simulator";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, ApplicationId);
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, ApplicationId);
-            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.bundleVersion = "1.3.1";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1440;
             PlayerSettings.defaultScreenHeight = 900;
@@ -113,7 +113,7 @@ namespace InterviewSimulator.EditorTools
         private static void ConfigureAndroidPlayer()
         {
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, ApplicationId);
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.Android.bundleVersionCode = 12;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel22;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.Android.targetArchitectures =

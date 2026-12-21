@@ -66,6 +66,7 @@ namespace InterviewSimulator.Core
         {
             "caught",
             "honest-miss",
+            "verified-win",
             "clean-win",
             "polished-win",
             "risky-win",

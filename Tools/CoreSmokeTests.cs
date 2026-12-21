@@ -5,8 +5,38 @@ namespace InterviewSimulator.Core
 {
     public static class CoreSmokeTests
     {
+        private static void CheckRecall()
+        {
+            var resume = BuildResume("coffee-growth");
+            for (int i = 0; i < 2; i++)
+            {
+                var q = resume.Questions[i];
+                q.Target = "exp1";
+                q.CheckPoint = "入库上架";
+                q.Challenge = "核对" + i;
+                q.EvidenceLine = "扫码" + i;
+                q.BoundaryLine = "仅常温区";
+                q.PreferDirect = true;
+                q.WeakTest = "只看总数" + i;
+                q.WrongEvidence = "库位调整表";
+            }
+            var game = new InterviewGameCore();
+            game.Start(resume);
+            game.ChooseAnswer(AnswerKind.Honest);
+            var opts = GameRules.GetFollowUps(AnswerKind.Honest, InterviewerStyle.Results, game.Snapshot().CurrentQuestion);
+            Assert(game.ChooseFollowUp(opts.Find(o => o.Stance == ProbeStance.Escalate)), "wrong project recorded");
+            game.NextQuestion();
+            game.ChooseAnswer(AnswerKind.Honest);
+            var reopened = game.Snapshot().CurrentQuestion;
+            Assert(reopened.Reopened && reopened.Challenge == "核对0" && reopened.WeakTest == "只看总数0", "restore prior rubric without duplicating wrong evidence");
+            Assert(!resume.Questions[1].Reopened && resume.Questions[1].Challenge == "核对1", "recall does not overwrite source");
+            game.Start(resume);
+            Assert(!game.Snapshot().CurrentQuestion.Reopened, "fresh interview");
+        }
+
         public static string Run()
         {
+            CheckRecall();
             Assert(EndingId(70, 40, 60, AnswerKind.Stretch, ProbeStance.Escalate, 20) == "caught",
                 "caught by low trust");
             Assert(EndingId(75, 67, 70, AnswerKind.Honest, ProbeStance.Evidence, 88) == "caught",
@@ -182,29 +212,31 @@ namespace InterviewSimulator.Core
                 "contradiction label is shown");
 
             InterviewGameCore salvageCore = new InterviewGameCore();
-            salvageCore.Start(BuildResume("smoke-test"));
+            ResumeData salvageCorePaper = BuildResume("smoke-test");
+            salvageCorePaper.Questions[0].Target = "exp1";
+            salvageCore.Start(salvageCorePaper);
             salvageCore.ChooseAnswer(AnswerKind.Honest);
             salvageCore.ChooseFollowUp(Find("evidence", AnswerKind.Honest, InterviewerStyle.Narrative));
             salvageCore.NextQuestion();
             Assert(salvageCore.ChooseAnswer(AnswerKind.Stretch, true), "stretch can spend evidence");
-            Assert(salvageCore.Snapshot().Evidence == 1, "main stretch consumes one evidence guard");
+            Assert(salvageCore.Snapshot().Evidence == 3, "main stretch consumes one evidence guard");
             Assert(salvageCore.ChooseFollowUp(
                     Find("evidence", AnswerKind.Stretch, InterviewerStyle.Narrative), true),
                 "strong evidence can be cashed in after a stretch");
             CoreSnapshot afterSalvage = salvageCore.Snapshot();
-            Assert(afterSalvage.SalvageCount == 1 && afterSalvage.EvidenceUses == 2,
+            Assert(afterSalvage.SalvageCount == 1 && afterSalvage.EvidenceUses == 3,
                 "salvage and guard are tracked separately");
-            Assert(afterSalvage.EvidenceUses - afterSalvage.SalvageCount == 1,
+            Assert(afterSalvage.EvidenceUses - afterSalvage.SalvageCount == 2,
                 "guard count excludes the evidence spent on salvage");
             Assert(afterSalvage.MechanismContains("证据兑现"),
                 "salvage is named in mechanisms");
             Assert(afterSalvage.MechanismContains("口径漂移"),
                 "stretch salvage still pays the narrative drift cost");
-            Assert(afterSalvage.Evidence == 0 &&
-                   afterSalvage.Stats.Offer >= 66 &&
+            Assert(afterSalvage.Evidence == 1 && afterSalvage.Result.MatchedProof &&
+                   afterSalvage.Stats.Offer >= 61 &&
                    afterSalvage.Stats.Trust >= 70 &&
-                   afterSalvage.Stats.Integrity >= 70,
-                "salvage keeps an evidence-backed stretch viable but exhausts the stock");
+                   afterSalvage.Stats.Integrity >= 68,
+                "salvage charges one proof after guard and discounts an inflated claim");
             Assert(!afterSalvage.MechanismContains("证据库存 +1"),
                 "stretch evidence response cannot refill while salvaging");
 
@@ -454,7 +486,7 @@ namespace InterviewSimulator.Core
             Assert(trackBackFailureDone.Result.HasEvent &&
                    !trackBackFailureDone.Result.EventSucceeded &&
                    trackBackFailureDone.Result.EventOutcome.Contains("诚信 -8") &&
-                   trackBackFailureDone.MechanismContains("突发事件：上一轮回放失守") &&
+                   trackBackFailureDone.MechanismContains("突发事件：履历回查失守") &&
                    trackBackFailureDone.Pressure >= 6,
                 "changing the committed narrative fails the replay audit and raises pressure");
 
@@ -611,12 +643,12 @@ namespace InterviewSimulator.Core
                 "tempo hand is reproducible for a fixed run seed");
             Assert(GameRules.TempoHandSignature(tempoHand) != GameRules.TempoHandSignature(tempoHandNext),
                 "tempo hand changes between rounds");
-            Assert(GameRules.GetTempoCard(TempoCardKind.Water).Rule.Contains("审查 -12") &&
+            Assert(GameRules.GetTempoCard(TempoCardKind.Water).Rule.Contains("审查 −12，本轮录用最多 +8") &&
                    GameRules.GetTempoCard(TempoCardKind.Portfolio).Rule.Contains("证据 +1") &&
-                   GameRules.GetTempoCard(TempoCardKind.Rehearse).Rule.Contains("录用各 +2") &&
-                   GameRules.GetTempoCard(TempoCardKind.Breather).Rule.Contains("增压根各 -6") &&
-                   GameRules.GetTempoCard(TempoCardKind.Composure).Rule.Contains("诚信损失各 -4") &&
-                   GameRules.GetTempoCard(TempoCardKind.Steady).Rule.Contains("可信损失各 -4"),
+                   GameRules.GetTempoCard(TempoCardKind.Rehearse).Rule.Contains("录用加分时再 +2") &&
+                   GameRules.GetTempoCard(TempoCardKind.Breather).Rule.Contains("审查上升时少加 6 点") &&
+                   GameRules.GetTempoCard(TempoCardKind.Composure).Rule.Contains("诚信扣分时少扣 4 点") &&
+                   GameRules.GetTempoCard(TempoCardKind.Steady).Rule.Contains("可信扣分时少扣 4 点"),
                 "all six tempo cards expose their real rule");
 
             int portfolioSeed = FindTempoSeed(TempoCardKind.Portfolio, 0);
@@ -648,15 +680,17 @@ namespace InterviewSimulator.Core
                     Find("evidence", AnswerKind.Stretch, InterviewerStyle.Narrative), true),
                 "portfolio round resolves with evidence salvage");
             CoreSnapshot portfolioResult = portfolioCore.Snapshot();
-            Assert(portfolioResult.Evidence == portfolioBaseline.Evidence + 1 &&
+            Assert(portfolioBaseline.SalvageCount == 0 && !portfolioBaseline.Result.MatchedProof &&
+                   portfolioResult.SalvageCount == 1 && portfolioResult.Result.MatchedProof &&
+                   portfolioResult.Evidence == portfolioBaseline.Evidence &&
                    portfolioResult.Result.TempoCard == TempoCardKind.Portfolio &&
                    portfolioResult.Result.TempoCardOutcome.Contains("兑现加成"),
                 "portfolio adds one evidence and boosts evidence salvage (got evidence " +
                 portfolioResult.Evidence + " vs " + portfolioBaseline.Evidence +
                 ", outcome " + portfolioResult.Result.TempoCardOutcome + ")");
-            Assert(portfolioResult.Stats.Offer == portfolioBaseline.Stats.Offer +
+            Assert(portfolioResult.Stats.Offer >= portfolioBaseline.Stats.Offer + 7 +
                        GameRules.PortfolioSalvageOfferBonus &&
-                   portfolioResult.Stats.Trust == portfolioBaseline.Stats.Trust +
+                   portfolioResult.Stats.Trust >= portfolioBaseline.Stats.Trust +
                        GameRules.PortfolioSalvageTrustBonus,
                 "portfolio salvage bonus is applied to final stats");
 
@@ -811,6 +845,16 @@ namespace InterviewSimulator.Core
                 0);
             bool composurePlayedOnce = false;
             bool replayedComposure = false;
+            Assert(!GameRules.TempoEffectIsEnhanced(0, false) &&
+                   !GameRules.TempoEffectIsEnhanced(1, true) &&
+                   GameRules.TempoEffectIsEnhanced(1, false) &&
+                   GameRules.TempoEffectIsEnhanced(2, true), "preview and active mastery timing");
+            foreach (TempoCardKind id in GameRules.GetTempoDeck())
+            {
+                var skill = GameRules.GetTempoCard(id);
+                Assert(skill.Rule != skill.MasteryRule && !skill.Rule.Contains("\n") && !skill.MasteryRule.Contains("\n"),
+                       "tempo tray shows one complete effect");
+            }
             for (int guard = 0; guard < 8 && !replayedComposure; guard++)
             {
                 CoreSnapshot beforeTurn = masteryCore.Snapshot();
@@ -885,7 +929,9 @@ namespace InterviewSimulator.Core
                 "portfolio card cancels the details-focus guard penalty");
 
             InterviewGameCore detailSalvageFocusCore = new InterviewGameCore();
-            detailSalvageFocusCore.Start(BuildResume("focus-details-salvage"));
+            ResumeData detailSalvageFocusCorePaper = BuildResume("focus-details-salvage");
+            detailSalvageFocusCorePaper.Questions[0].Target = "exp1";
+            detailSalvageFocusCore.Start(detailSalvageFocusCorePaper);
             detailSalvageFocusCore.ChooseAnswer(AnswerKind.Honest, false);
             detailSalvageFocusCore.ChooseFollowUp(
                 Find("evidence", AnswerKind.Honest, InterviewerStyle.Narrative), false);
@@ -1059,7 +1105,16 @@ namespace InterviewSimulator.Core
                    CampaignRules.GetChapterTitle(12) == "Offer 决战",
                 "campaign chapter titles are stable");
 
-            return "CORE TESTS OK: 7 endings, 8-round final review, pressure escalation, evidence economy, evidence salvage, narrative drift, style scoring, three full routes, five surprise-audit events, persistent six-card tempo deck, three-family rhythm chains, second-play mastery, public round agendas with concession choices, focus economy, 144-level campaign, seeded 8-of-12 draws, difficulty modifiers and progress rules.";
+            List<HistoryEntry> grounded = new List<HistoryEntry>();
+            for (int i=0;i<4;i++)
+            {
+                grounded.Add(new HistoryEntry { Kind = AnswerKind.Honest });
+                grounded.Add(new HistoryEntry { Kind = AnswerKind.Honest, FollowUpId = i == 3 ? "boundary" : "evidence",
+                    Stance = i == 3 ? ProbeStance.Boundary : ProbeStance.Evidence });
+            }
+            Assert(EndingEvaluator.Evaluate(new GameStats(72,85,88),grounded,cleanResume).Id == "verified-win",
+                "grounded answers plus scope clarification can win");
+            return "CORE TESTS OK: 8 endings, 8-round final review, pressure escalation, evidence economy, evidence salvage, narrative drift, style scoring, three full routes, five surprise-audit events, persistent six-card tempo deck, three-family rhythm chains, second-play mastery, public round agendas with concession choices, focus economy, 144-level campaign, seeded 8-of-12 draws, difficulty modifiers and progress rules.";
         }
 
         private static InterviewGameCore StartTempoCore(

@@ -193,8 +193,8 @@ namespace InterviewSimulator.Core
 
         private static void TestJobCatalogAndCampaignRoles()
         {
-            Assert(JobCatalog.TotalJobs == 60 && JobCatalog.All.Count == 60,
-                "job catalog exposes 60 playable directions");
+            Assert(JobCatalog.TotalJobs == 192 && JobCatalog.All.Count == 192,
+                "job catalog exposes 192 playable directions");
             HashSet<string> titles = new HashSet<string>();
             HashSet<string> resumeIds = new HashSet<string>
             {
@@ -202,7 +202,7 @@ namespace InterviewSimulator.Core
                 "frontend-dev",
                 "brand-planner",
                 "data-analyst",
-                "game-designer"
+                "game-designer", "product", "qa", "ux", "teacher", "accounting", "food", "hotel", "logistics", "factory", "retail", "farm"
             };
             for (int track = 0; track < JobCatalog.TrackCount; track++)
             {
@@ -228,9 +228,18 @@ namespace InterviewSimulator.Core
                     "campaign level carries a playable job and matching resume family");
                 campaignTitles.Add(level.JobTitle);
             }
-            Assert(campaignTitles.Count == JobCatalog.TotalJobs,
-                "all 60 job directions appear across the 144-level campaign");
+            Assert(campaignTitles.Count == CampaignRules.TotalLevels,
+                "144 different jobs appear across the campaign");
 
+            foreach (string family in resumeIds)
+            {
+                int quickCount = 0, levelCount = 0;
+                for (int slot=0; slot<JobCatalog.TotalJobs; slot++)
+                    if (JobCatalog.GetBySlot(slot).ResumeId == family) quickCount++;
+                for (int level=0; level<CampaignRules.TotalLevels; level++)
+                    if (CampaignRules.GetLevel(level).ResumeId == family) levelCount++;
+                Assert(quickCount == 12 && levelCount == 9, "Unequal industry weight: " + family);
+            }
             for (int seed = -2; seed < 40; seed++)
             {
                 RunDifficultySettings quick = CampaignRules.CreateQuickSettings(seed);

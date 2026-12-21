@@ -20,3 +20,7 @@
 *.VC.db
 sysinfo.txt
 Tools/Logs/
+
+/Assets/Scripts/UI/LocalPackKey.cs*
+/Assets/Resources/Protected/
+/Assets/Resources/Protected.meta

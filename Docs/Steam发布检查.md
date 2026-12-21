@@ -1,8 +1,8 @@
 # Steam 发行检查
 
-检查日期：2026-12-18  
-工程：`D:\面试模拟器`  
-候选构建：`Builds\Windows\面试模拟器.exe`  
+检查日期：2026-12-18
+工程：`G:\Interview-Showdown`
+候选构建：`Builds\Windows\面试对决.exe`
 版本：`1.0.0`
 
 ## 当前结论
@@ -13,13 +13,13 @@
 
 - 文件数：131
 - 总大小：387,218,660 bytes
-- `面试模拟器.exe`
+- `面试对决.exe`
   - 大小：666,624 bytes
   - SHA-256：`844121B5FAEEFCC112B1B1A500F613D8257C43ECB39B600AF085024B0F8370B7`
 - `UnityPlayer.dll`
   - 大小：31,200,080 bytes
   - SHA-256：`B07814A510EEA3F8B66A25117AB602237037D74668E6CE1F8DE92F60C0EF28C4`
-- `面试模拟器_Data\Managed\Assembly-CSharp.dll`
+- `面试对决_Data\Managed\Assembly-CSharp.dll`
   - 大小：176,640 bytes
   - SHA-256：`DF7AB701166B8AFF5028CFB57AAF47AE5E0C5DAA7BC3EF3C0F785FC0248D9563`
 
@@ -70,7 +70,7 @@ Unity 2022.3.62f3c1 的干净构建结果为 `Succeeded`，编译及打包错误
 
 本轮修改前源码备份位于：
 
-`D:\面试模拟器\Backups\steam-readiness-source-20261218`
+`G:\Interview-Showdown\Backups\steam-readiness-source-20261218`
 
 自动验证命令：
 

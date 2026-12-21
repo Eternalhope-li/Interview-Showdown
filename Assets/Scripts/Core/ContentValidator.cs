@@ -30,7 +30,7 @@ namespace InterviewSimulator.Core
 
     public static class ContentValidator
     {
-        private const int ProductionResumeCount = 5;
+        private const int ProductionResumeCount = JobCatalog.TrackCount * 9;
         private const int ProductionQuestionsPerResume = 12;
 
         public static ContentValidationResult ValidateProductionContent(IReadOnlyList<ResumeData> resumes)

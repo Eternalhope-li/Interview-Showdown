@@ -39,7 +39,7 @@ namespace InterviewSimulator.Core
         private AnswerKind? eventPriorNarrative;
         private GameStats roundStartStats = new GameStats();
         private int eventStartingPressure;
-        private int eventOpeningPressureDelta;
+        private int roundStartPressure;
         private int eventsResolved;
         private int eventSuccesses;
         private InterviewAgendaData activeAgenda;
@@ -116,7 +116,7 @@ namespace InterviewSimulator.Core
             }
             interviewerStyle = difficultySettings.HasStyleOverride
                 ? difficultySettings.StyleOverride
-                : GameRules.GetInterviewerStyle(nextResume.Id);
+                : GameRules.GetInterviewerStyle(nextResume.Family ?? nextResume.Id);
             stats = new GameStats(
                 ClampStat(GameRules.StartingOffer + difficultySettings.StartingOfferBonus),
                 ClampStat(GameRules.StartingTrust + difficultySettings.StartingTrustBonus),
@@ -180,7 +180,7 @@ namespace InterviewSimulator.Core
             }
             int priorUses;
             tempoUseCounts.TryGetValue(kind, out priorUses);
-            activeTempoMastered = priorUses + 1 >= GameRules.TempoCardMasteryUses;
+            activeTempoMastered = GameRules.TempoEffectIsEnhanced(priorUses, false);
             tempoUseCounts[kind] = priorUses + 1;
             activeTempoCard = kind;
             focus -= 1;
@@ -226,6 +226,139 @@ namespace InterviewSimulator.Core
             return true;
         }
 
+        // A history pair belongs to the original question, not to the position of a shuffled card.
+        private int PreviousClaim(QuestionData question)
+        {
+            if (!GameRules.HasPaperAnchor(question)) return -1;
+            for (int i = history.Count - 2; i >= 0; i -= 2)
+            {
+                if (history[i].Target != question.Target) continue;
+                var previous = activeQuestions[i / 2];
+                if (!string.IsNullOrEmpty(question.CheckPoint) && !string.IsNullOrEmpty(previous.CheckPoint)
+                    && question.CheckPoint != previous.CheckPoint) continue;
+                return i;
+            }
+            return -1;
+        }
+
+        private static string Excerpt(string words)
+        {
+            string line = (words ?? "").TrimEnd('。','！','？');
+            if (line.Length <= 26) return line;
+            int stop = line.LastIndexOfAny(new [] {'，','。','；'}, 25);
+            return stop > 11 ? line.Substring(0, stop) : line.Substring(0, 25) + "…";
+        }
+
+        private void PrepareProbe(QuestionData q, AnswerKind kind, ref string reply, ref string probe)
+        {
+            if (q.Stamp == "实务")
+            {
+                JobDrill.Respond(q,kind,ref reply,ref probe);
+                return;
+            }
+            if (!q.HasRubric) return;
+            if (q.Stamp == "署名" || q.Stamp == "履历")
+            {
+                if (kind == AnswerKind.Stretch)
+                    probe = "你把“" + Excerpt(q.GetOption(kind).Text) + "”写进简历，哪部分需要收回？";
+                else if (!q.Fits(kind))
+                    probe = "你刚才说“" + Excerpt(q.GetOption(kind).Text) + "”。这能代表你个人的贡献吗？";
+                q.Challenge = probe;
+            }
+            int index = PreviousClaim(q);
+            if (index < 0)
+            {
+                if (kind == AnswerKind.Stretch) reply = "你说的这一步，简历上没有写明。";
+                else if (!q.Fits(kind)) reply = "先不谈总体结果，我想听你怎么判断。";
+                return;
+            }
+            var claim = history[index];
+            var follow = history[index + 1];
+            var prior = activeQuestions[index / 2];
+            bool corrected = claim.Kind == AnswerKind.Stretch && !follow.OffTopic &&
+                (follow.Stance == ProbeStance.Boundary || follow.Stance == ProbeStance.Evidence);
+            bool pending = follow.OffTopic || follow.Stance == ProbeStance.Deflect || follow.Stance == ProbeStance.Escalate;
+            string when = "第" + (index / 2 + 1) + "轮";
+            if (pending && !prior.Reopened && !string.IsNullOrEmpty(prior.WrongEvidence) &&
+                !string.IsNullOrEmpty(q.WrongEvidence) && kind != AnswerKind.Stretch)
+            {
+                // Reopen a missed check once. Bind the visible answers AND the scorer to that check.
+                reply = when + "你答的是「" + Excerpt(follow.Response) + "」，这点还没核实。";
+                probe = "先补上当时的问题：" + prior.Challenge;
+                q.Reopened = true;
+                q.NeedsBoundary = prior.NeedsBoundary;
+                q.Challenge = prior.Challenge;
+                q.EvidenceLine = prior.EvidenceLine;
+                q.BoundaryLine = prior.BoundaryLine;
+                q.WrongEvidence = prior.WrongEvidence;
+                q.WeakTest = !string.IsNullOrEmpty(prior.WeakTest) ? prior.WeakTest :
+                    "我先按「" + prior.CheckPoint + "」的整体结果汇报，具体差异等复盘时再补。";
+                return;
+            }
+            if (kind == AnswerKind.Stretch || corrected || pending ||
+                (questionIndex < 5 && prior.NeedsBoundary != q.NeedsBoundary))
+            {
+                string words = corrected || pending ? follow.Response : claim.Response;
+                string lead = corrected ? "你修正为" : pending ? "你提到" : "你说过";
+                reply = when + lead + "「" + Excerpt(words) + "」。";
+                if (kind == AnswerKind.Stretch && prior != null && claim.Kind == AnswerKind.Stretch) probe = "这次你又多认了一步。" + probe;
+                else if (corrected && q.NeedsBoundary) probe = "按更正后的分工，" + probe;
+            }
+        }
+
+        private bool HasMatchingProof(QuestionData question)
+        {
+            if (!GameRules.HasPaperAnchor(question)) return false;
+            if (activeTempoCard == TempoCardKind.Portfolio) return true;
+            for (int i = 1; i < history.Count; i++)
+            {
+                if (!history[i].OffTopic && history[i].Target == question.Target && history[i].Stance == ProbeStance.Evidence &&
+                    history[i - 1].Kind == AnswerKind.Honest) return true;
+            }
+            return false;
+        }
+
+        private static int LimitGain(int start, int end)
+        {
+            int excess = end - Math.Max(start, 80);
+            return excess <= 0 ? end : end - excess * 2 / 3;
+        }
+
+        private string InterviewerReply(QuestionData q, AnswerKind kind)
+        {
+            if (string.IsNullOrEmpty(q.WrongEvidence)) return q.GetOption(kind).Reply;
+            string subject = "「" + q.CheckPoint + "」";
+            if (kind == AnswerKind.Stretch) return "这超出了"+subject+"的记录。请把依据讲清楚。";
+            if (resume.Family == "accounting")
+            {
+                switch (q.Stamp)
+                {
+                    case "署名": return "经办和复核要分开留痕。";
+                    case "履历": return "请对照你当时的职责说明。";
+                    case "变更": return "假设我现在来复查这笔业务。";
+                    case "交接": return "下一班要接着核对"+subject+"。";
+                    case "归因": return "先别急着判断差异原因。";
+                    case "质询": return "只看汇总数很容易漏掉异常。";
+                    case "异议": return "我要把备注附在对应明细后面。";
+                }
+            }
+            switch (q.Stamp)
+            {
+                case "署名": return "就说"+subject+"这次。";
+                case "履历": return "我们回到你做"+subject+"的那段经历。";
+                case "纠错": return "现在请你把这条记录改准确。";
+                case "变更": return "假设现在就按你的回答处理。";
+                case "复核": return "如果同事按你说的做了呢？";
+                case "复盘": return "换一批人，原来的条件还成立吗？";
+                case "异议": return "这条备注不能只留在口头。";
+                case "交接": return "下一位同事明天接手"+subject+"。";
+                case "数据": return "我想知道这个数字是怎么来的。";
+                case "分工": return "我关心的是你亲手完成的那部分。";
+                case "归因": return "先把事实和推测分开。";
+                default: return "请给我一个能检验的替代方案。";
+            }
+        }
+
         public bool ChooseAnswer(AnswerKind kind, bool spendEvidence = true)
         {
             if (phase != InterviewPhase.Question || resume == null)
@@ -237,6 +370,16 @@ namespace InterviewSimulator.Core
             AnswerOptionData option = question.GetOption(kind);
             bool hasPaperAnchor = GameRules.HasPaperAnchor(question);
             StatDelta mainDelta = GameRules.GetBaseDelta(kind, interviewerStyle);
+            // Score content before style. A fluent non-answer cannot outrank a direct answer.
+            if (!string.IsNullOrEmpty(question.WrongEvidence) && kind != AnswerKind.Stretch)
+            {
+                if (!question.Fits(kind))
+                {
+                    mainDelta.Offer = Math.Min(3, mainDelta.Offer);
+                    mainDelta.Trust = Math.Min(1, mainDelta.Trust);
+                }
+                else if (kind == AnswerKind.Polish) mainDelta.Integrity = 0;
+            }
             int mainPressure = GameRules.GetMainPressureDelta(kind, interviewerStyle);
             mainPressure = ApplyTempoPressureAdjustment(mainPressure);
             mainPressure = ApplyInterviewerFocusPressure(mainPressure);
@@ -275,7 +418,7 @@ namespace InterviewSimulator.Core
             ApplyPressure(mainPressure);
 
             int evidenceGain = 0;
-            if (kind == AnswerKind.Honest && hasPaperAnchor && evidence < GameRules.MaxEvidence)
+            if (kind == AnswerKind.Honest && (string.IsNullOrEmpty(question.WrongEvidence) || question.Fits(kind)) && hasPaperAnchor && evidence < GameRules.MaxEvidence)
             {
                 evidence += 1;
                 evidenceGain = 1;
@@ -313,14 +456,19 @@ namespace InterviewSimulator.Core
             }
 
             string mainMechanism = string.Join(" · ", parts.ToArray());
+            string probe = question.Challenge;
+            if (string.IsNullOrEmpty(probe)) probe = GameRules.GetProbeQuestion(kind, interviewerStyle);
+            string reply = InterviewerReply(question, kind);
+            PrepareProbe(question, kind, ref reply, ref probe);
             result = new RoundResult
             {
                 Kind = kind,
-                Reply = option.Reply,
+                Reply = reply,
                 Feedback = option.Feedback,
                 Delta = mainDelta,
                 MainDelta = mainDelta,
-                ProbeQuestion = GameRules.GetProbeQuestion(kind, interviewerStyle),
+                ProbeQuestion = probe,
+                MatchedProof = HasMatchingProof(question),
                 Mechanism = mainMechanism,
                 PressureDelta = mainPressure
             };
@@ -328,6 +476,7 @@ namespace InterviewSimulator.Core
             {
                 Kind = kind,
                 Stance = null,
+                Response = option.Text,
                 Target = question.Target,
                 Topic = question.Topic,
                 Annotation = GameRules.GetAnnotation(question, kind),
@@ -353,7 +502,7 @@ namespace InterviewSimulator.Core
             }
 
             List<FollowUpData> officialOptions =
-                GameRules.GetFollowUps(result.Kind, interviewerStyle);
+                GameRules.GetFollowUps(result.Kind, interviewerStyle, activeQuestions[questionIndex]);
             FollowUpData option = null;
             for (int i = 0; i < officialOptions.Count; i++)
             {
@@ -384,7 +533,9 @@ namespace InterviewSimulator.Core
 
             StatDelta adjusted = CopyDelta(option.Delta);
             StatDelta salvageDelta = new StatDelta(0, 0, 0);
-            bool salvage = spendEvidence && GameRules.CanSalvageEvidence(
+            bool salvage = !question.NeedsBoundary && spendEvidence && result.MatchedProof &&
+                (activeEvent == null || activeEvent.Kind != InterviewEventKind.EvidenceFreeze) &&
+                GameRules.CanSalvageEvidence(
                 result.Kind,
                 option.Stance,
                 hasPaperAnchor,
@@ -477,12 +628,68 @@ namespace InterviewSimulator.Core
                 parts.Add("压力折损 -" + actualPenalty);
             }
 
+            bool scopeCheck = question.HasRubric && question.NeedsBoundary;
+            bool missed = question.HasRubric && (scopeCheck
+                ? option.Stance == ProbeStance.Evidence
+                : option.Stance == ProbeStance.Boundary);
+            bool badTest = option.Stance == ProbeStance.Deflect && !string.IsNullOrEmpty(question.WeakTest);
+            if (question.HasRubric)
+            {
+                if (!string.IsNullOrEmpty(question.WrongEvidence) && question.Fits(result.Kind))
+                {
+                    adjusted.Offer += 2;
+                    parts.Add("主答切题");
+                }
+                else if (result.Kind != AnswerKind.Stretch && !string.IsNullOrEmpty(question.WrongEvidence))
+                {
+                    adjusted.Offer -= 2;
+                    parts.Add("主答未解决问题");
+                }
+                if (missed || badTest)
+                {
+                    adjusted.Offer = Math.Min(-6, adjusted.Offer);
+                    adjusted.Trust = Math.Min(-6, adjusted.Trust);
+                    parts.Add(badTest ? "验证方法无效" : "未回答追问");
+                }
+                else if (scopeCheck && option.Stance == ProbeStance.Boundary)
+                {
+                    adjusted.Offer += 6;
+                    adjusted.Trust += 3;
+                    parts.Add("说明边界 · 录用 +6");
+                }
+            }
+            if (!question.HasRubric && option.Stance == ProbeStance.Evidence && history.Count >= 5 &&
+                history[history.Count - 2].Stance == ProbeStance.Evidence &&
+                history[history.Count - 4].Stance == ProbeStance.Evidence &&
+                activeTempoCard != TempoCardKind.Portfolio)
+            {
+                adjusted.Offer -= 3;
+                adjusted.Trust = Math.Min(1,adjusted.Trust);
+                parts.Add("连续举证，录用 -3 · 作品牌可抵消");
+            }
+            bool wrongProject = option.Stance == ProbeStance.Escalate && !string.IsNullOrEmpty(question.WrongEvidence);
+            if (wrongProject)
+            {
+                adjusted.Offer = Math.Min(-3, adjusted.Offer);
+                adjusted.Trust = Math.Min(-9, adjusted.Trust);
+                parts.Add(question.Stamp == "实务" ? "现场判断失误" : "材料与项目不符");
+            }
+            bool correction = result.Kind == AnswerKind.Stretch && option.Stance == ProbeStance.Evidence;
+            if (correction)
+            {
+                // Documenting the real work can restore trust, but cannot validate an inflated claim.
+                int cost = salvage ? 5 : 12;
+                adjusted.Offer -= cost;
+                adjusted.Integrity -= salvage ? 2 : 6;
+                if (!salvage) adjusted.Trust = Math.Min(0, adjusted.Trust);
+                parts.Add(salvage ? "同项佐证，夸大仍扣分" : "夸大未获佐证，录用 -12");
+            }
             StatDelta totalFollowDelta = adjusted.Add(consistencyDelta).Add(salvageDelta);
             stats.Apply(totalFollowDelta);
             ApplyPressure(totalPressureDelta);
 
             int evidenceBeforeGain = evidence;
-            bool mainSupportsRefill = result.Kind == AnswerKind.Honest;
+            bool mainSupportsRefill = result.Kind == AnswerKind.Honest && (string.IsNullOrEmpty(question.WrongEvidence) || question.Fits(result.Kind)) && !missed && !badTest;
             bool refillBlocked = option.EvidenceGain > 0 && hasPaperAnchor && !mainSupportsRefill;
             if (option.EvidenceGain > 0 && hasPaperAnchor && mainSupportsRefill)
             {
@@ -494,7 +701,7 @@ namespace InterviewSimulator.Core
             }
             else if (refillBlocked)
             {
-                parts.Add("非如实口径 · 本回合不补证据");
+                parts.Add(missed || badTest || result.Kind == AnswerKind.Honest ? "偏题不补证据" : "非如实口径 · 本回合不补证据");
             }
             else if (option.EvidenceGain > 0 && !hasPaperAnchor)
             {
@@ -657,9 +864,91 @@ namespace InterviewSimulator.Core
             {
                 parts.Add("追问惯性·" + focusMechanism);
             }
+            // Side rewards must never turn an irrelevant response into a trust gain.
+            if (missed || badTest || wrongProject)
+            {
+                int cap = Math.Max(0,roundStartStats.Trust - (wrongProject ? 6 : 2));
+                int lost = Math.Max(0, stats.Trust - cap);
+                stats.Trust -= lost;
+                result.Delta.Trust -= lost;
+                totalFollowDelta.Trust -= lost;
+            }
+            if (question.HasRubric && result.Kind == AnswerKind.Stretch && option.Stance == ProbeStance.Boundary)
+            {
+                // A retraction limits the loss; it cannot earn a net gain for the inflated claim.
+                int offer = Math.Max(0,stats.Offer-roundStartStats.Offer);
+                int trust = Math.Max(0,stats.Trust-Math.Max(0,roundStartStats.Trust-2));
+                int integrity = Math.Max(0,stats.Integrity-Math.Max(0,roundStartStats.Integrity-2));
+                StatDelta cost = new StatDelta(-offer,-trust,-integrity);
+                stats.Apply(cost);
+                result.Delta = result.Delta.Add(cost);
+                totalFollowDelta = totalFollowDelta.Add(cost);
+                parts.Add("收回夸大，保留失信记录");
+            }
             string mechanism = string.Join(" · ", parts.ToArray());
-            result.PressureDelta += totalPressureDelta + eventOpeningPressureDelta + eventPressureDelta;
-            result.PressureDelta += agendaPressureDelta + agendaConcessionPressureDelta;
+            result.PressureDelta = pressure - roundStartPressure;
+            stats.Offer = LimitGain(roundStartStats.Offer, stats.Offer);
+            stats.Trust = LimitGain(roundStartStats.Trust, stats.Trust);
+            stats.Integrity = LimitGain(roundStartStats.Integrity, stats.Integrity);
+            result.ActualDelta = new StatDelta(stats.Offer - roundStartStats.Offer,
+                stats.Trust - roundStartStats.Trust, stats.Integrity - roundStartStats.Integrity);
+            string point = string.IsNullOrEmpty(question.CheckPoint) ? question.Topic : question.CheckPoint;
+            if (correction)
+            {
+                option.Feedback = salvage ? "材料证明了参与，但未证明全部功劳。" : "缺少同项佐证，不能用新细节抵消先前的夸大。";
+                option.Label = salvage ? "部分核实" : "待核实";
+            }
+            result.Reaction = wrongProject
+                ? "你引用的是另一段经历。可以这样答：" + (scopeCheck ? question.BoundaryLine : question.EvidenceLine)
+                : correction
+                ? (salvage ? "这份材料能说明你参与了" + point + "，但最初的说法还得打折。"
+                           : "你补充了细节，却没有证实刚才关于" + point + "的说法。我会把这处差异留给背调。")
+                : option.Stance == ProbeStance.Evidence ? "关于" + point + "，这次有具体的核对方法了。我会按你说的去查。"
+                : option.Stance == ProbeStance.Boundary ? "好，" + point + "的责任范围就按你刚才澄清的记录。"
+                : option.Stance == ProbeStance.Deflect ? "我们先往下走。" + point + "还缺材料，我会记下来。"
+                : "既然你说" + point + "由你拍板，背调时我会向团队核实。";
+            if (missed || badTest)
+            {
+                option.Label = badTest ? "验证偏题" : "没有答到点上";
+                option.Feedback = scopeCheck ? "只报结果没有说明边界。" : "需要提供能验证判断的具体方法或材料。";
+                result.Reaction = option.Feedback + "参考：" + (scopeCheck ? question.BoundaryLine : question.EvidenceLine);
+            }
+            else if (scopeCheck && option.Stance == ProbeStance.Boundary)
+            {
+                result.Reaction = "这次说清了「" + point + "」能确认到哪一步。";
+                option.Feedback = "说明了职责或结论的边界。";
+            }
+            if (!string.IsNullOrEmpty(question.WrongEvidence) && !question.Fits(result.Kind)
+                && result.Kind != AnswerKind.Stretch && !missed && !badTest && !wrongProject)
+            {
+                result.Reaction = "主答还可以更准确：" + question.GetOption(question.PreferDirect ? AnswerKind.Honest : AnswerKind.Polish).Text;
+            }
+            if (question.HasRubric && result.Kind == AnswerKind.Stretch && option.Stance == ProbeStance.Boundary)
+            {
+                result.Reaction = "我接受更正。但先前夸大的说法会记入面试记录。";
+                option.Feedback = "及时澄清可以止损，不能抵消失信。";
+            }
+            if (question.Reopened)
+            {
+                result.Reaction = missed || badTest || wrongProject
+                    ? "上次留下的疑问还在。" + (scopeCheck ? question.BoundaryLine : question.EvidenceLine)
+                    : "这次补上了「" + point + "」的" + (scopeCheck ? "责任范围。" : "核查依据。");
+            }
+            if (question.Stamp == "实务")
+            {
+                if (question.NeedsBoundary)
+                    result.Reaction = option.Stance == ProbeStance.Boundary
+                        ? "这条记作现场建议。你刚才说过亲自处理，背调时我还会核对。"
+                        : "我问的是哪段经历有记录。不能把今天的设想写进履历。";
+                else if (!question.Fits(result.Kind))
+                    result.Reaction = option.Stance == ProbeStance.Evidence
+                        ? "这次调整考虑到了新情况。我会看你接下来能不能做到。"
+                        : question.Honest.Reply + "这时更合适的处理是：" + question.EvidenceLine;
+                else
+                    result.Reaction = option.Stance == ProbeStance.Evidence
+                        ? "好，按你说的办。" + question.EvidenceLine
+                        : "刚才要核实的是「"+question.Challenge.TrimEnd('？')+"」。可以这样做：" + question.EvidenceLine;
+            }
             result.FollowUp = option;
             result.Feedback = option.Feedback;
             result.Mechanism = mechanism;
@@ -692,7 +981,12 @@ namespace InterviewSimulator.Core
                 Target = question.Target,
                 Topic = question.Topic,
                 Annotation = option.Annotation,
+                OffTopic = missed || badTest || wrongProject,
                 FollowUpId = option.Id,
+                Response = option.Text,
+                ActualDelta = result.ActualDelta,
+                Review = result.Reaction,
+                Probe = result.ProbeQuestion,
                 Delta = totalFollowDelta.Add(pressurePenalty),
                 Mechanism = mechanism,
                 PressureDelta = totalPressureDelta,
@@ -864,7 +1158,7 @@ namespace InterviewSimulator.Core
             eventOrdinal = 0;
             eventResolved = false;
             eventPriorNarrative = null;
-            eventOpeningPressureDelta = 0;
+            roundStartPressure = pressure;
             activeTempoCard = TempoCardKind.None;
             activeTempoMastered = false;
             focusGainedThisRound = 0;
@@ -898,7 +1192,7 @@ namespace InterviewSimulator.Core
             if (activeEvent != null && activeEvent.Kind == InterviewEventKind.PressureProbe)
             {
                 pressure = GameRules.ClampPressure(pressure + 10);
-                eventOpeningPressureDelta = 10;
+
             }
 
             roundStartStats = stats.Copy();
@@ -925,6 +1219,16 @@ namespace InterviewSimulator.Core
             eventPressureDelta = 0;
             if (activeEvent == null)
             {
+                return;
+            }
+
+            QuestionData question = activeQuestions[questionIndex];
+            bool relevant = option.Stance == (question.NeedsBoundary ? ProbeStance.Boundary : ProbeStance.Evidence);
+            if (question.HasRubric && !relevant &&
+                (activeEvent.Kind == InterviewEventKind.DetailCheck || activeEvent.Kind == InterviewEventKind.TrackBack))
+            {
+                outcome = "追问未核实 · 可信 -3";
+                eventDelta = new StatDelta(0,-3,0);
                 return;
             }
 
@@ -959,12 +1263,13 @@ namespace InterviewSimulator.Core
                     }
                     break;
                 case InterviewEventKind.TrackBack:
-                    if (eventPriorNarrative.HasValue &&
-                        eventPriorNarrative.Value == option.ResumeKind)
+                    if (question.HasRubric
+                        ? result.Kind != AnswerKind.Stretch && eventPriorNarrative != AnswerKind.Stretch
+                        : eventPriorNarrative.HasValue && eventPriorNarrative.Value == option.ResumeKind)
                     {
                         succeeded = true;
                         eventDelta = new StatDelta(0, 6, 0);
-                        outcome = "延续上轮口径 · 可信 +6";
+                        outcome = "履历核对一致 · 可信 +6";
                     }
                     else
                     {
@@ -974,7 +1279,7 @@ namespace InterviewSimulator.Core
                     }
                     break;
                 case InterviewEventKind.DetailCheck:
-                    if (option.Stance == ProbeStance.Evidence)
+                    if (question.HasRubric ? relevant : option.Stance == ProbeStance.Evidence)
                     {
                         succeeded = true;
                         eventDelta = new StatDelta(7, 3, 0);
@@ -1157,7 +1462,25 @@ namespace InterviewSimulator.Core
             out string label,
             out int consistencyPressure)
         {
+            QuestionData current = activeQuestions[questionIndex];
             AnswerKind? previousKind = GetCommittedNarrativeKind();
+            if (current.HasRubric)
+            {
+                var prior = history.FindLast(h => h.Target == current.Target && h.Stance.HasValue);
+                previousKind = prior == null ? (AnswerKind?)null : prior.Kind;
+                // Moving between detail and summary isn't a contradiction.
+                if (previousKind != AnswerKind.Stretch && selectedKind != AnswerKind.Stretch &&
+                    option.Stance != ProbeStance.Escalate)
+                {
+                    if (previousKind.HasValue && option.Stance == (current.NeedsBoundary ? ProbeStance.Boundary : ProbeStance.Evidence))
+                    {
+                        label = "口径稳定";
+                        consistencyPressure = 0;
+                        return new StatDelta(0,0,0);
+                    }
+                    previousKind = null;
+                }
+            }
             label = null;
             consistencyPressure = 0;
             if (!previousKind.HasValue)
@@ -1225,6 +1548,8 @@ namespace InterviewSimulator.Core
             {
                 if (!string.IsNullOrEmpty(history[i].FollowUpId))
                 {
+                    if (questionIndex < activeQuestions.Count && activeQuestions[questionIndex].HasRubric &&
+                        history[i].Target != activeQuestions[questionIndex].Target) continue;
                     return history[i].Kind;
                 }
             }

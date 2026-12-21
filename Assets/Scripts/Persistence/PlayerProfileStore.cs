@@ -30,8 +30,25 @@ namespace InterviewSimulator.Persistence
         private readonly string corruptPath;
 
         public PlayerProfileStore()
-            : this(Application.persistentDataPath)
+            : this(ProfileDirectory())
         {
+        }
+
+        private static string ProfileDirectory()
+        {
+            string current = Application.persistentDataPath;
+#if UNITY_STANDALONE_WIN
+            // Keep established Windows profiles and their recovery files together across the rename.
+            var parent = Directory.GetParent(current);
+            if (parent != null && !File.Exists(Path.Combine(current, FileName)) &&
+                !File.Exists(Path.Combine(current, FileName + BackupSuffix)))
+            {
+                string previous = Path.Combine(parent.FullName, "面试模拟器");
+                if (File.Exists(Path.Combine(previous, FileName)) || File.Exists(Path.Combine(previous, FileName + BackupSuffix)))
+                    return previous;
+            }
+#endif
+            return current;
         }
 
         public PlayerProfileStore(string directory)

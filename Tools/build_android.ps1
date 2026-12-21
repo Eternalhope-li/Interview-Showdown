@@ -2,13 +2,14 @@ param(
     [string]$UnityPath = $env:UNITY_EDITOR,
     [string]$UnityProjectPath = "D:\InterviewSimulatorBuild",
     [string]$AndroidSdkRoot = "D:\Android",
-    [string]$DesktopOutputPath = (Join-Path ([Environment]::GetFolderPath("Desktop")) "面试模拟器.apk")
+    [string]$DesktopOutputPath = (Join-Path ([Environment]::GetFolderPath("Desktop")) "面试对决.apk")
 )
 
 $ErrorActionPreference = "Stop"
+& (Join-Path $PSScriptRoot "prepare_content_key.ps1")
 $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $buildDirectory = [System.IO.Path]::GetFullPath((Join-Path $projectRoot "Builds\Android"))
-$output = Join-Path $buildDirectory "面试模拟器.apk"
+$output = Join-Path $buildDirectory "面试对决.apk"
 $logDirectory = Join-Path $projectRoot "Tools\Logs"
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $logPath = Join-Path $logDirectory "build_android.log"

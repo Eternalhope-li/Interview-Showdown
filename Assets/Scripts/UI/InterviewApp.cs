@@ -14,11 +14,11 @@ namespace InterviewSimulator.UI
     {
         private const float BaseCanvasWidth = 1440f;
         private const float CanvasHeight = 900f;
-        private const float ResumePaperX = -10f;
-        private const float ResumePaperY = 418f;
+        private const float ResumePaperX = 4f;
+        private const float ResumePaperY = 375f;
         private const float ResumePaperWidth = 488f;
         private const float ResumePaperHeight = 720f;
-        private const float ResumeDisplayScale = 0.60f;
+        private const float ResumeDisplayScale = 0.70f;
         private const string SettingsOverlayName = "SettingsOverlay";
         private const string JobPoolOverlayName = "JobPoolOverlay";
 
@@ -50,6 +50,7 @@ namespace InterviewSimulator.UI
         private string lastInterviewerReactionKey = "";
         private bool initialized;
         private bool transitionBusy;
+        private bool showingCredit;
         private bool cardPlayBusy;
         private bool deferCardRender;
         private int stageRevision;
@@ -99,17 +100,74 @@ namespace InterviewSimulator.UI
             Initialize();
         }
 
+        private readonly UnityAction[] handShortcuts = new UnityAction[4];
+        private bool canAdvanceWithSpace;
+
+        private void HandleBattleShortcut()
+        {
+            if (!Input.anyKeyDown || !InputReady() || Input.GetMouseButton(0) || Input.touchCount > 0 ||
+                Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt) ||
+                Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
+            {
+                return;
+            }
+            if (screenRoot.Find(SettingsOverlayName) != null || screenRoot.Find(JobPoolOverlayName) != null ||
+                screenRoot.Find(ResetConfirmOverlayName) != null || screenRoot.Find(ExitRunConfirmOverlayName) != null ||
+                screenRoot.Find("ResumeIntroOverlay") != null || screenRoot.Find("DeckArchiveOverlay") != null)
+            {
+                return;
+            }
+            Transform original = screenRoot.Find("OriginalOverlay");
+            if (original != null)
+            {
+                if (Input.GetKeyDown(KeyCode.Tab)) Destroy(original.gameObject);
+                return;
+            }
+            if (displayedInterview != null && Input.GetKeyDown(KeyCode.Tab))
+            {
+                ShowOriginal(displayedInterview);
+                return;
+            }
+            if (canAdvanceWithSpace && Input.GetKeyDown(KeyCode.Space))
+            {
+                NextQuestion();
+                return;
+            }
+            for (int i = 0; i < handShortcuts.Length; i++)
+            {
+                if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i)) ||
+                    Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad1 + i)))
+                {
+                    handShortcuts[i]?.Invoke();
+                    return;
+                }
+            }
+        }
+
         private void Update()
         {
-            if (screenRoot == null)
+            if (screenRoot == null || showingCredit)
             {
                 return;
             }
             HandleViewportChange();
-            if (!Input.GetKeyDown(KeyCode.Escape))
+            if (screenRoot.Find("FirstInterviewGuide") != null)
             {
+                if (Input.GetKeyDown(KeyCode.Escape)) CloseGuide(true);
+                else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) CloseGuide(false);
                 return;
             }
+            if (!Input.GetKeyDown(KeyCode.Escape))
+            {
+                HandleBattleShortcut();
+                return;
+            }
+            Transform original = screenRoot.Find("OriginalOverlay");
+            if (original != null) { Destroy(original.gameObject); return; }
+            Transform records = screenRoot.Find(JobPoolOverlayName + "/Records");
+            if (records != null) { Destroy(records.gameObject); return; }
+            Transform report = screenRoot.Find("RunReview");
+            if (report != null) { Destroy(report.gameObject); return; }
             Transform resetConfirm = screenRoot.Find(ResetConfirmOverlayName);
             if (resetConfirm != null)
             {
@@ -201,14 +259,47 @@ namespace InterviewSimulator.UI
             ApplySettings();
             font = LoadApplicationFont();
             UiFactory.RegisterFontPair(font, LoadApplicationBoldFont());
-            heroSprite = LoadSprite("hero_steam_title");
-            interviewBackdropSprite = LoadSprite("stage_interview_clean");
-            resultBackdropSprite = LoadSprite("stage_steam_result");
             RefreshCanvasMetrics();
             BuildCanvas();
             EnsureEventSystem();
             selectedCampaignChapter = Mathf.Clamp(GetCampaignCleared() + 1, 0, CampaignRules.TotalLevels - 1) /
                                       CampaignRules.LevelsPerChapter;
+            StartCoroutine(ShowCopyrightScreen());
+        }
+
+        private IEnumerator ShowCopyrightScreen()
+        {
+            showingCredit = true;
+            ClearScreen();
+            SetCanvasBackdrop(UiFactory.Hex("#080909"));
+
+            RawImage backdrop = UiFactory.Stretch(canvasBackdrop, "Night").gameObject.AddComponent<RawImage>();
+            backdrop.texture = Resources.Load<Texture2D>("Identity/Night");
+            backdrop.raycastTarget = false;
+
+            RectTransform mark = UiFactory.CreateRect(screenRoot, "CopyrightScreen");
+            mark.anchorMin = mark.anchorMax = mark.pivot = new Vector2(0.5f, 0.5f);
+            mark.sizeDelta = new Vector2(566.667f, 333.333f);
+            mark.anchoredPosition = new Vector2(0f, 0f);
+            RawImage logo = mark.gameObject.AddComponent<RawImage>();
+            logo.texture = Resources.Load<Texture2D>("Identity/Eternalhope");
+            logo.raycastTarget = false;
+
+            Text notice = UiFactory.Text(screenRoot, "Copyright", "© 2026 Eternalhope. All rights reserved.",
+                0, 0, 960, 44, 20, UiFactory.Hex("#918E87"), font, TextAnchor.MiddleCenter);
+            RectTransform footer = notice.rectTransform;
+            footer.anchorMin = footer.anchorMax = footer.pivot = new Vector2(0.5f, 0f);
+            footer.anchoredPosition = new Vector2(0f, 43f);
+
+            yield return null;
+            float until = Time.unscaledTime + 2.6f;
+            heroSprite = LoadSprite("hero_steam_title");
+            interviewBackdropSprite = LoadSprite("stage_interview_clean");
+            resultBackdropSprite = LoadSprite("stage_steam_result");
+            while (Time.unscaledTime < until && !Input.anyKeyDown && Input.touchCount == 0)
+                yield return null;
+
+            showingCredit = false;
             ShowTitle();
         }
 
@@ -218,6 +309,7 @@ namespace InterviewSimulator.UI
             canvasObject.transform.SetParent(transform, false);
             canvas = canvasObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.pixelPerfect = true;
             canvas.sortingOrder = 0;
             CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -246,6 +338,9 @@ namespace InterviewSimulator.UI
             {
                 canvasScaler.referenceResolution = new Vector2(fullCanvasWidth, CanvasHeight);
             }
+            Array.Clear(handShortcuts, 0, handShortcuts.Length);
+            canAdvanceWithSpace = false;
+            displayedInterview = null;
             stageRevision += 1;
             cardPlayBusy = false;
             deferCardRender = false;
@@ -264,7 +359,9 @@ namespace InterviewSimulator.UI
             }
 
             canvasBackdrop = UiFactory.Stretch(canvas.transform, "CanvasBackdrop");
-            canvasBackdrop.gameObject.AddComponent<Image>().color = UiFactory.Night;
+            Image backdrop = canvasBackdrop.gameObject.AddComponent<Image>();
+            backdrop.color = UiFactory.Night;
+            backdrop.raycastTarget = false;
 
             // Height stays at the 900-unit art scale. Wide phones gain real horizontal
             // layout space instead of showing a small centered desktop rectangle.
@@ -366,6 +463,17 @@ namespace InterviewSimulator.UI
                 return cached;
             }
 
+            bool faculty = name.StartsWith("faculty_");
+            if (faculty || name.StartsWith("director_"))
+            {
+                Texture2D sheet = Resources.Load<Texture2D>(faculty ? "Faculty" : "Directors");
+                int column = name == "faculty_teacher" || name == "director_product" ? 0 : name == "director_ux" ? 2 : 1;
+                int cell = sheet.width / (faculty ? 2 : 3);
+                var portrait = Sprite.Create(sheet, new Rect(column * cell + 2, 0, cell - 4, sheet.height),
+                    new Vector2(0.5f,0.5f),100f,0,SpriteMeshType.FullRect);
+                SpriteCache[name] = portrait;
+                return portrait;
+            }
             Texture2D texture = Resources.Load<Texture2D>("Art/Seedream/" + name);
             if (texture == null)
             {
@@ -391,6 +499,7 @@ namespace InterviewSimulator.UI
                 return null;
             }
 
+            if (name.StartsWith("faculty_") || name.StartsWith("director_")) return LoadSprite(name);
             string cacheKey = name + "|crop|" + normalizedX.ToString("F4") + "|" + normalizedY.ToString("F4") + "|" +
                               normalizedWidth.ToString("F4") + "|" + normalizedHeight.ToString("F4");
             Sprite cached;
@@ -420,6 +529,7 @@ namespace InterviewSimulator.UI
         private void ShowTitle()
         {
             StopAllCoroutines();
+            requestGuide = false;
             transitionBusy = false;
             UiAudioBus.PlayMusic(UiMusicMode.Lobby);
             ClearScreen();
@@ -435,182 +545,49 @@ namespace InterviewSimulator.UI
             TitleHeroMotion heroMotion = heroFrame.gameObject.AddComponent<TitleHeroMotion>();
             heroMotion.Bind(heroArt, heroGroup);
 
-            UiFactory.GradientImage(screenRoot, "TopTone", 0f, 0f, CanvasWidth, 170f, UiFactory.WithAlpha(UiFactory.Night, 0.34f), UiFactory.WithAlpha(UiFactory.Night, 0f), false);
-            UiFactory.GradientImage(screenRoot, "BottomTone", 0f, 670f, CanvasWidth, 230f, UiFactory.WithAlpha(UiFactory.Night, 0f), UiFactory.WithAlpha(UiFactory.Night, 0.55f), false);
+            UiFactory.GradientImage(screenRoot, "TopTone", 0f, 0f, CanvasWidth, 170f, UiFactory.WithAlpha(UiFactory.Night, 0f), UiFactory.WithAlpha(UiFactory.Night, 0.34f), false);
+            UiFactory.GradientImage(screenRoot, "BottomTone", 0f, 670f, CanvasWidth, 230f, UiFactory.WithAlpha(UiFactory.Night, 0.55f), UiFactory.WithAlpha(UiFactory.Night, 0f), false);
             UiFactory.GradientImage(screenRoot, "RightTone", CanvasWidth - 380f, 0f, 380f, CanvasHeight, UiFactory.WithAlpha(UiFactory.Night, 0f), UiFactory.WithAlpha(UiFactory.Night, 0.18f), true);
 
-            UiFactory.Image(screenRoot, "TitleTopRail", 48f, 34f, CanvasWidth - 96f, 2f, UiFactory.WithAlpha(UiFactory.White, 0.58f));
-            UiFactory.Panel(screenRoot, "TitleTopMark", 48f, 27f, 10f, 16f, UiFactory.Amber, null, 0f, false, 0f, 2f);
-            UiFactory.Text(screenRoot, "TitleTopMeta", "INTERVIEW SIMULATOR  //  SEASON ONE", 70f, 22f, 470f, 26f, 11, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            AddTextShadow(screenRoot.Find("TitleTopMeta").GetComponent<Text>(), UiFactory.WithAlpha(UiFactory.Night, 0.9f), new Vector2(1f, -1f));
-            UiFactory.Text(screenRoot, "TitleTopInput", "单人策略  ·  卡牌博弈  ·  自动存档", CanvasWidth - 430f, 22f, 382f, 26f, 11, UiFactory.White, font, TextAnchor.MiddleRight, FontStyle.Bold);
-            AddTextShadow(screenRoot.Find("TitleTopInput").GetComponent<Text>(), UiFactory.WithAlpha(UiFactory.Night, 0.9f), new Vector2(1f, -1f));
-
-            RectTransform dossierBack = UiFactory.CutPanel(
-                screenRoot,
-                "DossierBack",
-                28f,
-                84f,
-                666f,
-                744f,
-                UiFactory.WithAlpha(UiFactory.Night, 0.46f),
-                null,
-                0f,
-                false,
-                0f,
-                32);
-            RectTransform dossier = UiFactory.CutPanel(
-                screenRoot,
-                "TitleDossier",
-                42f,
-                68f,
-                662f,
-                744f,
-                UiFactory.Paper,
-                UiFactory.Ink,
-                4f,
-                true,
-                10f,
-                32);
-
-            UiFactory.Image(dossier, "DossierCrimson", 0f, 0f, 12f, 126f, UiFactory.Crimson);
-            UiFactory.Image(dossier, "DossierGold", 0f, 126f, 12f, 618f, UiFactory.Amber);
-            UiFactory.Text(dossier, "Kicker", "职场表达博弈  /  RESUME SURVIVAL", 31f, 20f, 455f, 24f, 12, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(dossier, "CaseNumber", "CASE  00", 538f, 20f, 94f, 24f, 10, UiFactory.InkSoft, font, TextAnchor.MiddleRight, FontStyle.Bold);
-
-            Text titleA = UiFactory.Text(dossier, "TitleInterview", "面试", 24f, 48f, 210f, 112f, 94, UiFactory.Crimson, font, TextAnchor.MiddleLeft, FontStyle.Bold, 0.92f);
-            Shadow titleAShadow = titleA.gameObject.AddComponent<Shadow>();
-            titleAShadow.effectColor = UiFactory.Ink;
-            titleAShadow.effectDistance = new Vector2(6f, -7f);
-            titleA.gameObject.AddComponent<Outline>().effectColor = UiFactory.Ink;
-            titleA.gameObject.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
-            Text titleB = UiFactory.Text(dossier, "TitleSimulator", "模拟器", 224f, 50f, 410f, 110f, 90, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold, 0.92f);
-            Shadow titleBShadow = titleB.gameObject.AddComponent<Shadow>();
-            titleBShadow.effectColor = UiFactory.Amber;
-            titleBShadow.effectDistance = new Vector2(7f, -8f);
-            titleB.gameObject.AddComponent<Outline>().effectColor = UiFactory.Ink;
-            titleB.gameObject.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
-
-            UiFactory.Text(dossier, "Wordmark", "R E S U M E   /   S U R V I V A L", 31f, 157f, 520f, 22f, 11, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Image(dossier, "TitleRule", 30f, 183f, 594f, 4f, UiFactory.Ink);
-            UiFactory.Image(dossier, "TitleRuleAccent", 30f, 183f, 128f, 4f, UiFactory.Crimson);
-            UiFactory.Text(dossier, "Tagline", "同一份经历，不同命运。", 29f, 199f, 590f, 42f, 26, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(
-                dossier,
-                "Lead",
-                "随机抽到一份履历。用卡牌组织回答，在追问与矛盾之间守住可信度，拿到录用。",
-                30f,
-                241f,
-                590f,
-                46f,
-                14,
-                UiFactory.InkSoft,
-                font,
-                TextAnchor.UpperLeft,
-                FontStyle.Normal,
-                1.12f);
-
-            RectTransform brief = UiFactory.CutPanel(dossier, "TitleBrief", 28f, 299f, 596f, 88f, UiFactory.Steel, UiFactory.Ink, 2f, true, 4f, 18);
-            string[] numbers = { "05", "60", "144", "07" };
-            string[] labels = { "随机简历", "随机题库", "战役关卡", "录用结局" };
-            float[] widths = { 132f, 142f, 154f, 140f };
-            float featureX = 18f;
-            for (int i = 0; i < numbers.Length; i++)
+            UiFactory.GradientImage(screenRoot, "TitleShade", 0,0, CanvasWidth*0.64f,900,
+                UiFactory.WithAlpha(UiFactory.Night,0.92f), UiFactory.WithAlpha(UiFactory.Night,0f),true);
+            float left = Mathf.Clamp(CanvasWidth * 0.062f,55f,150f);
+            RectTransform menu = UiFactory.Place(screenRoot,"TitleDossier",left,0,650,900);
+            RectTransform tag = UiFactory.CutPanel(menu,"Series",6,92,326,44,UiFactory.Amber,UiFactory.Ink,3,true,5,10);
+            UiFactory.Text(tag,"English","I N T E R V I E W    /    S H O W D O W N",0,0,320,38,16,UiFactory.Ink,font,TextAnchor.MiddleCenter,FontStyle.Bold);
+            RectTransform logo = UiFactory.Place(menu,"Wordmark",0,144,630,196);
+            logo.localEulerAngles = new Vector3(0,0,3f);
+            for (int i=0;i<2;i++)
             {
-                UiFactory.Text(brief, "FeatureNumber" + i, numbers[i], featureX, 10f, widths[i], 35f, 28, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                UiFactory.Text(brief, "FeatureLabel" + i, labels[i], featureX + 2f, 51f, widths[i], 20f, 10, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                if (i < numbers.Length - 1)
-                {
-                    UiFactory.Image(brief, "BriefRule" + i, featureX + widths[i] - 15f, 17f, 1.5f, 53f, UiFactory.WithAlpha(UiFactory.White, 0.24f));
-                }
-                featureX += widths[i];
+                Text word = UiFactory.Text(logo,"Title"+i,i==0?"面试":"对决",i*281f,0,300,192,138,
+                    i==0 ? UiFactory.Paper : UiFactory.Amber,font,TextAnchor.MiddleLeft,FontStyle.Bold);
+                AddTextShadow(word,UiFactory.Crimson,new Vector2(6,-10));
+                var stroke=word.gameObject.AddComponent<Outline>();
+                stroke.effectColor=UiFactory.Ink;
+                stroke.effectDistance=new Vector2(3,-3);
             }
-
-            Button startButton = UiFactory.CutButton(
-                dossier,
-                "StartButton",
-                "开始游戏   /   PLAY",
-                28f,
-                418f,
-                394f,
-                80f,
-                UiFactory.Crimson,
-                UiFactory.White,
-                font,
-                StartGame,
-                24,
-                true,
-                UiFactory.Ink,
-                TextAnchor.MiddleCenter,
-                22);
-            Button quickButton = UiFactory.CutButton(
-                dossier,
-                "QuickButton",
-                "快速面试",
-                432f,
-                424f,
-                192f,
-                68f,
-                UiFactory.SteelLight,
-                UiFactory.White,
-                font,
-                StartQuickGame,
-                16,
-                true,
-                UiFactory.Ink,
-                TextAnchor.MiddleCenter,
-                18);
-            UiFactory.Text(dossier, "StartHint", "立即进入一局随机面试", 432f, 500f, 192f, 22f, 11, UiFactory.InkSoft, font, TextAnchor.MiddleCenter, FontStyle.Bold);
-
-            int seen = GetSeenEndings().Count;
-            int clearedCount = Mathf.Clamp(GetCampaignCleared() + 1, 0, CampaignRules.TotalLevels);
-            int campaignBest = Profile.CampaignBestOffer;
-            RectTransform progress = UiFactory.CutPanel(dossier, "TitleProgress", 28f, 560f, 596f, 88f, UiFactory.Night, UiFactory.Ink, 2f, true, 5f, 18);
-            UiFactory.Text(progress, "ProgressLabel", "战役进度", 18f, 11f, 112f, 20f, 10, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(progress, "RecordCount", clearedCount.ToString("000") + "/144", 18f, 31f, 144f, 38f, 25, UiFactory.Amber, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Image(progress, "ProgressRule", 166f, 16f, 1.5f, 54f, UiFactory.WithAlpha(UiFactory.White, 0.24f));
-            string record = campaignBest > 0 ? "最高录用值  " + campaignBest : "尚未通关战役关卡";
-            UiFactory.Text(progress, "RecordLabelTop", "结局档案  " + seen.ToString("00") + "/07", 186f, 13f, 188f, 20f, 10, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(progress, "RecordLabel", record, 186f, 37f, 190f, 28f, 14, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Button(progress, "ResetRecords", "重置", 382f, 28f, 58f, 34f, UiFactory.Paper, UiFactory.Ink, font, TryOpenResetConfirm, 10, false, UiFactory.Ink, TextAnchor.MiddleCenter, 9f);
-            UiFactory.Button(progress, "TitleSettings", "设置", 446f, 28f, 58f, 34f, UiFactory.SteelLight, UiFactory.White, font, TryOpenSettings, 10, false, UiFactory.Ink, TextAnchor.MiddleCenter, 9f);
-            UiFactory.Button(progress, "TitleExit", "退出", 510f, 28f, 58f, 34f, UiFactory.Crimson, UiFactory.White, font, ExitApplication, 10, false, UiFactory.Ink, TextAnchor.MiddleCenter, 9f);
-
-            UiFactory.Image(dossier, "FooterRule", 30f, 674f, 594f, 1.5f, UiFactory.WithAlpha(UiFactory.Ink, 0.2f));
-            UiFactory.CutButton(
-                dossier,
-                "RolePool",
-                "岗位目录   ·   " + JobCatalog.TotalJobs + " 个方向   /   查看岗位池  →",
-                30f,
-                682f,
-                594f,
-                36f,
-                UiFactory.SkyPale,
-                UiFactory.Ink,
-                font,
-                TryOpenJobPool,
-                11,
-                false,
-                UiFactory.Ink,
-                TextAnchor.MiddleLeft,
-                10);
-
-            UiFactory.Reveal((RectTransform)dossier.parent, 0.04f, new Vector2(-26f, 0f), 0.38f);
-
-            RectTransform seasonTag = UiFactory.CutPanel(screenRoot, "SeasonTag", CanvasWidth - 250f, 62f, 180f, 54f, UiFactory.Crimson, UiFactory.Ink, 3f, true, 6f, 14);
-            seasonTag.localEulerAngles = new Vector3(0f, 0f, 2.5f);
-            UiFactory.Text(seasonTag, "SeasonTagText", "INTERVIEW  /  01", 0f, 0f, 180f, 54f, 12, UiFactory.White, font, TextAnchor.MiddleCenter, FontStyle.Bold);
-            UiFactory.Reveal((RectTransform)seasonTag.parent, 0.24f, new Vector2(12f, 0f), 0.34f);
-
-            RectTransform prompt = UiFactory.CutPanel(screenRoot, "TitlePrompt", CanvasWidth - 264f, 790f, 194f, 62f, UiFactory.Paper, UiFactory.Ink, 3f, true, 7f, 16);
-            UiFactory.Image(prompt, "PromptAccent", 0f, 0f, 8f, 62f, UiFactory.Amber);
-            UiFactory.Text(prompt, "PromptMain", "下一位候选人", 22f, 9f, 160f, 24f, 12, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(prompt, "PromptName", "就是你了。", 22f, 30f, 160f, 26f, 18, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Reveal((RectTransform)prompt.parent, 0.30f, new Vector2(18f, 0f), 0.36f);
-
-            UiFactory.Image(screenRoot, "TitleCornerRed", 0f, 0f, 10f, CanvasHeight, UiFactory.Crimson);
-            UiFactory.Text(screenRoot, "BuildMark", "01  //  INTERVIEW SEASON", CanvasWidth - 360f, 858f, 300f, 22f, 10, UiFactory.WithAlpha(UiFactory.White, 0.86f), font, TextAnchor.MiddleRight, FontStyle.Bold);
-            AddTextShadow(screenRoot.Find("BuildMark").GetComponent<Text>(), UiFactory.WithAlpha(UiFactory.Night, 0.9f), new Vector2(1f, -1f));
+            UiFactory.Text(menu,"Tagline","选一份简历，接住八轮追问。",8,338,625,53,31,
+                UiFactory.White,font,TextAnchor.MiddleLeft,FontStyle.Bold);
+            UiFactory.Text(menu,"Stats",JobCatalog.TotalJobs+" 个岗位    /    "+ResumeLibrary.LoadAll().Count+" 份简历    /    8 种结局",
+                10,398,590,36,21,UiFactory.Ice,font,TextAnchor.MiddleLeft,FontStyle.Bold);
+            int cleared = Mathf.Clamp(GetCampaignCleared()+1,0,CampaignRules.TotalLevels);
+            UiFactory.CutButton(menu,"QuickButton","快速面试     →",6,475,495,92,UiFactory.Crimson,UiFactory.White,
+                font,StartQuickGame,34,true,UiFactory.Ink,TextAnchor.MiddleCenter,22);
+            UiFactory.CutButton(menu,"StartButton","职业战役      "+cleared+" / "+CampaignRules.TotalLevels,6,593,495,78,
+                UiFactory.Paper,UiFactory.Ink,font,StartGame,25,true,UiFactory.Ink,TextAnchor.MiddleCenter,20);
+            UiFactory.Text(menu,"Records","已解锁结局   "+GetSeenEndings().Count+" / 8       战役最高录用值   "+Profile.CampaignBestOffer,
+                10,703,595,42,19,UiFactory.White,font,TextAnchor.MiddleLeft,FontStyle.Bold);
+            UiFactory.Reveal(menu,0.03f,new Vector2(-24,0),0.34f);
+            RouteButton(screenRoot, "GuideStart", "新手教学", CanvasWidth-458, 40, 148, 52,
+                UiFactory.Night, UiFactory.White, delegate { requestGuide = true; StartQuickGame(); }, 20);
+            UiFactory.CutButton(screenRoot,"TitleSettings","设置",CanvasWidth-292,40,108,52,
+                UiFactory.Paper,UiFactory.Ink,font,TryOpenSettings,20,true,UiFactory.Ink,TextAnchor.MiddleCenter,14);
+            UiFactory.CutButton(screenRoot,"TitleExit","退出",CanvasWidth-163,40,108,52,
+                UiFactory.Night,UiFactory.White,font,ExitApplication,20,true,UiFactory.Ink,TextAnchor.MiddleCenter,14);
+            UiFactory.Text(screenRoot, "Version", "v" + Application.version, left + 158, 808, 150, 44,
+                17, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Button(screenRoot,"ResetRecords","重置记录",left+6,808,132,44,UiFactory.Night,UiFactory.Ice,
+                font,TryOpenResetConfirm,16,false,UiFactory.Ink,TextAnchor.MiddleCenter,10f);
         }
 
         private void StartGame()
@@ -619,6 +596,7 @@ namespace InterviewSimulator.UI
             {
                 return;
             }
+            routeSelection = -1;
             selectedCampaignChapter = Mathf.Clamp(
                 GetCampaignCleared() + 1,
                 0,
@@ -628,14 +606,7 @@ namespace InterviewSimulator.UI
 
         private void StartQuickGame()
         {
-            if (!InputReady())
-            {
-                return;
-            }
-            currentLevel = null;
-            currentLevelIndex = -1;
-            currentRunSeed = MakeRunSeed(0);
-            BeginPreparedRun(CampaignRules.CreateQuickSettings(currentRunSeed));
+            TryOpenJobPool();
         }
 
         private void ExitApplication()
@@ -670,211 +641,6 @@ namespace InterviewSimulator.UI
             }
             currentRunSeed = MakeRunSeed(0);
             BeginPreparedRun(CampaignRules.CreateQuickSettings(currentRunSeed));
-        }
-
-        private void ShowCampaign()
-        {
-            StopAllCoroutines();
-            transitionBusy = false;
-            UiAudioBus.PlayMusic(UiMusicMode.Lobby);
-            ClearScreen();
-            SetCanvasBackdrop(UiFactory.Sky);
-            AddEnvelopeArt(canvas.transform, "CampaignStage", interviewBackdropSprite, Color.white);
-            UiFactory.Image(screenRoot, "CampaignWash", 0f, 0f, CanvasWidth, CanvasHeight, UiFactory.WithAlpha(UiFactory.SkyPale, 0.24f));
-            UiFactory.GradientImage(screenRoot, "CampaignLeftFilm", 0f, 0f, 610f, CanvasHeight, UiFactory.WithAlpha(UiFactory.SkyPale, 0.9f), UiFactory.WithAlpha(UiFactory.SkyPale, 0f), true);
-            UiFactory.GradientImage(screenRoot, "CampaignBottomFilm", 0f, 720f, CanvasWidth, 180f, UiFactory.WithAlpha(UiFactory.Steel, 0.24f), UiFactory.WithAlpha(UiFactory.Steel, 0f), false);
-
-            RectTransform header = UiFactory.Panel(screenRoot, "CampaignHeader", 0f, 0f, CanvasWidth, 58f, UiFactory.Steel, UiFactory.Ink, 3f, true, 4f, 0f);
-            UiFactory.Image(header, "CampaignHeaderRule", 0f, 55f, CanvasWidth, 3f, UiFactory.Ink);
-            UiFactory.Image(header, "CampaignHeaderTick", 0f, 0f, 154f, 7f, UiFactory.Amber);
-            AddBrand(header, 24f, 9f, true, true);
-            UiFactory.Text(header, "CampaignHeaderTitle", "职业战役  /  CAMPAIGN", 340f, 15f, 310f, 28f, 15, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            int cleared = GetCampaignCleared();
-            int clearedCount = Mathf.Clamp(cleared + 1, 0, CampaignRules.TotalLevels);
-            UiFactory.Text(header, "CampaignHeaderProgress", "已通关 " + clearedCount.ToString("000") + " / " + CampaignRules.TotalLevels, 830f, 15f, 240f, 28f, 13, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Button(header, "CampaignSettings", "设置", CanvasWidth - 336f, 8f, 112f, 36f, UiFactory.WithAlpha(UiFactory.Night, 0.72f), UiFactory.White, font, TryOpenSettings, 11, false, UiFactory.WithAlpha(UiFactory.Ice, 0.55f), TextAnchor.MiddleCenter, 12f);
-            UiFactory.Button(header, "CampaignHome", "← 返回首页", CanvasWidth - 204f, 8f, 176f, 36f, UiFactory.Paper, UiFactory.Ink, font, ShowTitle, 11, true, UiFactory.Ink, TextAnchor.MiddleCenter, 12f);
-
-            float campaignHeroWidth = CanvasWidth - 72f;
-            RectTransform hero = UiFactory.CutPanel(screenRoot, "CampaignHero", 36f, 76f, campaignHeroWidth, 130f, UiFactory.Steel, UiFactory.Ink, 3f, true, 8f, 24);
-            UiFactory.Image(hero, "HeroAccent", 0f, 0f, 9f, 128f, UiFactory.Amber);
-            UiFactory.Text(hero, "HeroKicker", "12 CHAPTERS  //  144 INTERVIEWS  //  ONE RESUME AT A TIME", 28f, 12f, 720f, 22f, 10, UiFactory.Amber, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(hero, "HeroHeadline", "从实习试炼，一路打到 Offer 决战", 26f, 34f, 780f, 46f, 30, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(hero, "HeroLead", "每关从 12 题中随机抽 8 题。章节越高，面试官越严，难度还会在本关上下随机波动。", 28f, 82f, 820f, 30f, 13, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            float heroProgressX = campaignHeroWidth - 364f;
-            UiFactory.Text(hero, "HeroProgressLabel", "总战役进度", heroProgressX, 16f, 170f, 24f, 12, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(hero, "HeroProgressValue", clearedCount.ToString("000") + " / 144", heroProgressX + 146f, 6f, 190f, 44f, 29, UiFactory.White, font, TextAnchor.MiddleRight, FontStyle.Bold);
-            UiFactory.Image(hero, "HeroProgressTrack", heroProgressX, 58f, 334f, 13f, UiFactory.WithAlpha(UiFactory.Night, 0.52f));
-            float ratio = CampaignRules.CompletionRatio(clearedCount);
-            if (ratio > 0f)
-            {
-                UiFactory.Image(hero, "HeroProgressFill", heroProgressX, 58f, Mathf.Max(8f, 334f * ratio), 13f, UiFactory.Amber);
-            }
-            string chapterBand = cleared < 0
-                ? "当前目标：完成 C01-L01 实习试炼"
-                : cleared >= CampaignRules.TotalLevels - 1
-                    ? "全部 144 关已通关，可继续重玩刷新最佳录用值"
-                    : "下一目标：" + CampaignRules.GetLevel(cleared + 1).Id + " · " + CampaignRules.GetLevel(cleared + 1).Title;
-            UiFactory.Text(hero, "HeroNext", chapterBand, heroProgressX, 84f, 334f, 26f, 11, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Reveal((RectTransform)hero.parent, 0.02f, new Vector2(0f, 16f), 0.32f);
-
-            selectedCampaignChapter = Mathf.Clamp(selectedCampaignChapter, 0, CampaignRules.ChapterCount - 1);
-            float chapterGap = 14f;
-            float chapterWidth = (CanvasWidth - 72f - chapterGap * 5f) / 6f;
-            for (int chapter = 0; chapter < CampaignRules.ChapterCount; chapter++)
-            {
-                int chapterIndex = chapter;
-                bool selected = chapter == selectedCampaignChapter;
-                int chapterCleared = CountClearedInChapter(chapter, cleared);
-                float x = 36f + (chapter % 6) * (chapterWidth + chapterGap);
-                float y = 220f + (chapter / 6) * 68f;
-                Color tabFill = selected ? UiFactory.Crimson : UiFactory.Paper;
-                Color tabText = selected ? UiFactory.White : UiFactory.Ink;
-                RectTransform tab = UiFactory.CutPanel(
-                    screenRoot,
-                    "ChapterTab" + (chapter + 1),
-                    x,
-                    y,
-                    chapterWidth,
-                    60f,
-                    tabFill,
-                    UiFactory.Ink,
-                    3f,
-                    true,
-                    4f,
-                    15);
-                UiFactory.Image(tab, "TabRail" + chapter, 0f, 0f, 6f, 58f, selected ? UiFactory.Amber : UiFactory.Blue);
-                UiFactory.Text(tab, "TabIndex" + chapter, "CHAPTER " + (chapter + 1).ToString("00"), 18f, 8f, chapterWidth - 76f, 18f, 9, selected ? UiFactory.Ice : UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                UiFactory.Text(tab, "TabTitle" + chapter, CampaignRules.GetChapterTitle(chapter + 1), 18f, 27f, chapterWidth - 74f, 26f, 16, tabText, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                UiFactory.Text(tab, "TabProgress" + chapter, chapterCleared.ToString("00") + "/12", chapterWidth - 62f, 28f, 48f, 22f, 11, selected ? UiFactory.Amber : UiFactory.InkSoft, font, TextAnchor.MiddleRight, FontStyle.Bold);
-                if (!selected)
-                {
-                    MakePanelClickable(tab, delegate
-                    {
-                        if (!InputReady())
-                        {
-                            return;
-                        }
-                        selectedCampaignChapter = chapterIndex;
-                        ShowCampaign();
-                    }, true);
-                }
-            }
-
-            int unlockedIndex = Mathf.Min(CampaignRules.TotalLevels - 1, cleared + 1);
-            int firstLevel = selectedCampaignChapter * CampaignRules.LevelsPerChapter;
-            // Eight campaign stages read best as two balanced rows on every
-            // landscape aspect ratio. Six columns left the second row stranded.
-            const int levelColumns = 4;
-            float levelGap = 14f;
-            float levelAreaWidth = CanvasWidth - 72f;
-            float levelCardWidth = Mathf.Min(
-                360f,
-                (levelAreaWidth - levelGap * (levelColumns - 1)) / levelColumns);
-            float levelGridWidth = levelColumns * levelCardWidth + levelGap * (levelColumns - 1);
-            float levelGridX = (CanvasWidth - levelGridWidth) * 0.5f;
-            for (int slot = 0; slot < CampaignRules.LevelsPerChapter; slot++)
-            {
-                int levelIndex = firstLevel + slot;
-                int clickableIndex = levelIndex;
-                CampaignLevelDefinition level = CampaignRules.GetLevel(levelIndex);
-                bool clearedLevel = levelIndex <= cleared;
-                bool unlockedLevel = levelIndex <= unlockedIndex;
-                bool nextLevel = levelIndex == unlockedIndex && clearedLevel == false;
-                int bestOffer = GetLevelBestOffer(level);
-                float x = levelGridX + (slot % levelColumns) * (levelCardWidth + levelGap);
-                float y = 364f + (slot / levelColumns) * 158f;
-                Color cardFill = clearedLevel
-                    ? UiFactory.Paper
-                    : unlockedLevel
-                        ? UiFactory.White
-                        : Color.Lerp(UiFactory.Paper, UiFactory.Steel, 0.28f);
-                Color cardText = unlockedLevel ? UiFactory.Ink : UiFactory.InkSoft;
-                RectTransform card = UiFactory.CutPanel(
-                    screenRoot,
-                    "LevelCard_" + level.Id,
-                    x,
-                    y,
-                    levelCardWidth,
-                    144f,
-                    cardFill,
-                    UiFactory.Ink,
-                    3f,
-                    true,
-                    6f,
-                    18);
-                UiFactory.Image(card, "LevelRail_" + level.Id, 0f, 0f, 7f, 142f, clearedLevel ? UiFactory.Lime : unlockedLevel ? UiFactory.Crimson : UiFactory.Muted);
-                UiFactory.Text(card, "LevelCode_" + level.Id, level.Id, 18f, 9f, 92f, 20f, 10, unlockedLevel ? UiFactory.RedDark : UiFactory.Muted, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                Text levelRole = UiFactory.Text(card, "LevelRole_" + level.Id, level.JobTitle, 104f, 9f, Mathf.Max(54f, levelCardWidth - 218f), 20f, 9, unlockedLevel ? UiFactory.Blue : UiFactory.Muted, font, TextAnchor.MiddleRight, FontStyle.Bold);
-                levelRole.resizeTextForBestFit = true;
-                levelRole.resizeTextMinSize = 7;
-                levelRole.resizeTextMaxSize = 9;
-                string stageName = level.Title;
-                int separator = stageName.LastIndexOf('·');
-                if (separator >= 0)
-                {
-                    stageName = stageName.Substring(separator + 1).Trim();
-                }
-                Text levelName = UiFactory.Text(card, "LevelName_" + level.Id, stageName, 18f, 28f, Mathf.Max(150f, levelCardWidth - 110f), 34f, levelCardWidth < 286f ? 20 : 22, cardText, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                levelName.resizeTextForBestFit = true;
-                levelName.resizeTextMinSize = 17;
-                levelName.resizeTextMaxSize = levelCardWidth < 286f ? 20 : 22;
-                RectTransform difficultyBadge = UiFactory.CutPanel(
-                    card,
-                    "LevelDifficulty_" + level.Id,
-                    levelCardWidth - 106f,
-                    12f,
-                    88f,
-                    25f,
-                    unlockedLevel ? UiFactory.Amber : UiFactory.WithAlpha(UiFactory.Ice, 0.34f),
-                    UiFactory.Ink,
-                    2f,
-                    false,
-                    0f,
-                    10);
-                UiFactory.Text(difficultyBadge, "LevelDifficultyText", "难度 " + level.Difficulty.ToString("00"), 0f, 0f, 86f, 23f, 11, UiFactory.Ink, font, TextAnchor.MiddleCenter, FontStyle.Bold);
-                RectTransform threatBand = UiFactory.Panel(
-                    card,
-                    "LevelThreat_" + level.Id,
-                    18f,
-                    68f,
-                    levelCardWidth - 36f,
-                    29f,
-                    unlockedLevel ? UiFactory.WithAlpha(UiFactory.SkyPale, 0.92f) : UiFactory.WithAlpha(UiFactory.Ice, 0.22f),
-                    UiFactory.WithAlpha(UiFactory.Ink, 0.28f),
-                    1.5f,
-                    false,
-                    0f,
-                    7f);
-                Text levelThreat = UiFactory.Text(threatBand, "LevelThreatText", "规则威胁  ·  " + level.Threat, 10f, 2f, levelCardWidth - 56f, 23f, 11, unlockedLevel ? UiFactory.InkSoft : UiFactory.Muted, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                levelThreat.resizeTextForBestFit = true;
-                levelThreat.resizeTextMinSize = 8;
-                levelThreat.resizeTextMaxSize = 11;
-                string status = clearedLevel
-                    ? "已通关  ·  最佳录用值 " + bestOffer
-                    : unlockedLevel
-                        ? (nextLevel ? "当前主关卡  ·  点击进入简历揭示" : "已解锁  ·  可以重玩")
-                        : "锁定  ·  完成上一关后解锁";
-                Text levelStatus = UiFactory.Text(card, "LevelStatus_" + level.Id, status, 18f, 104f, levelCardWidth - 42f, 24f, 11, clearedLevel ? UiFactory.RedDark : unlockedLevel ? UiFactory.Ink : UiFactory.Muted, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                levelStatus.resizeTextForBestFit = true;
-                levelStatus.resizeTextMinSize = 8;
-                levelStatus.resizeTextMaxSize = 11;
-                if (unlockedLevel)
-                {
-                    MakePanelClickable(card, delegate
-                    {
-                        if (!InputReady())
-                        {
-                            return;
-                        }
-                        StartCampaignLevelInternal(clickableIndex);
-                    }, true);
-                }
-            }
-
-            string campaignControl = IsMobileLayout ? "轻点返回首页" : "ESC 返回地图";
-            UiFactory.Text(screenRoot, "CampaignFooter", "每局固定 8 轮  ·  随机抽题与换序  ·  通关解锁下一关  ·  " + campaignControl, 42f, 858f, 810f, 24f, 11, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(screenRoot, "CampaignWarning", "录用与有条件录用均视为通关", CanvasWidth - 382f, 858f, 340f, 24f, 11, UiFactory.Ink, font, TextAnchor.MiddleRight, FontStyle.Bold);
         }
 
         private void MakePanelClickable(RectTransform content, UnityAction onClick, bool interactable)
@@ -923,6 +689,7 @@ namespace InterviewSimulator.UI
             {
                 return;
             }
+            routeSelection = levelIndex;
             currentLevelIndex = levelIndex;
             currentLevel = CampaignRules.GetLevel(levelIndex);
             selectedCampaignChapter = currentLevel.Chapter - 1;
@@ -935,6 +702,16 @@ namespace InterviewSimulator.UI
             StopAllCoroutines();
             transitionBusy = false;
             inputUnlockAt = 0f;
+            JobDefinition preference = currentLevel == null ? quickJob : campaignJob;
+            if (preference != null && settings != null)
+            {
+                settings.JobTitle = preference.Title;
+                settings.JobTrack = preference.Track;
+                settings.ResumeId = preference.ResumeId;
+            }
+            guideActive = requestGuide || PlayerPrefs.GetInt(GuideKey, 0) == 0;
+            requestGuide = false;
+            guideSeen = 0;
             string appliedJob = settings == null ? "" : settings.JobTitle;
             string resumeId = settings == null ? "" : settings.ResumeId;
             if (string.IsNullOrEmpty(resumeId))
@@ -943,7 +720,9 @@ namespace InterviewSimulator.UI
                 appliedJob = fallbackJob.Title;
                 resumeId = fallbackJob.ResumeId;
             }
-            resume = ResumeLibrary.PickForJob(resumeId, appliedJob);
+            string fileId = DrawResume(appliedJob, currentLevel == null ? pinnedQuick : pinnedCampaign);
+            resume = ResumeLibrary.PickForJob(fileId, appliedJob);
+            AssignPanel(resume, settings);
             previousResumeId = resume.Id;
             ending = null;
             currentRunPassed = false;
@@ -963,6 +742,7 @@ namespace InterviewSimulator.UI
                 CampaignRules.QuestionsPerLevel,
                 previousSignature);
             lastPaperSignatures[resume.Id] = CampaignRules.QuestionSignature(paper);
+            ResumeLibrary.TailorPaper(resume, paper, currentRunSeed);
             core.StartRun(resume, paper, settings);
             lastInterviewerReactionKey = "";
             ShowResumeReveal();
@@ -993,13 +773,26 @@ namespace InterviewSimulator.UI
             return Mathf.Min(last, highestCleared) - first + 1;
         }
 
+        private CoreSnapshot displayedInterview;
+
         private void RenderInterview()
         {
-            CoreSnapshot snapshot = core.Snapshot();
+            RenderInterview(core.Snapshot());
+        }
+
+        private void RenderInterview(CoreSnapshot snapshot)
+        {
             UiAudioBus.PlayMusic(UiMusicMode.Interview);
             ClearScreen();
             SetCanvasBackdrop(UiFactory.Night);
+            displayedInterview = snapshot;
             BuildBattleBackdrop();
+            if (snapshot.Pressure >= GameRules.PressureHighThreshold)
+            {
+                var warning = UiFactory.GradientImage(screenRoot,"PressureLight",0,0,CanvasWidth,290,
+                    UiFactory.WithAlpha(UiFactory.RedDark,0.48f), UiFactory.WithAlpha(UiFactory.RedDark,0),false);
+                UiFactory.Reveal(warning,0,new Vector2(0,24),0.32f);
+            }
             BuildGameHeader(snapshot);
             BuildStatusBar(snapshot);
             BuildBattleInterviewPanel(snapshot, 168f, 38f, CanvasWidth - 202f, 810f, true);
@@ -1009,7 +802,7 @@ namespace InterviewSimulator.UI
             RectTransform tempoView = screenRoot.Find("TempoTray") as RectTransform;
             if (interviewView != null)
             {
-                UiFactory.Reveal(interviewView, 0f, new Vector2(14f, 0f), 0.24f);
+                UiFactory.Reveal(interviewView, 0f, Vector2.zero, 0.24f);
             }
             if (resumeView != null)
             {
@@ -1024,6 +817,7 @@ namespace InterviewSimulator.UI
             {
                 StartCoroutine(PlayDeckAnnouncement(snapshot.Result));
             }
+            ShowGuide(snapshot);
         }
 
         private void ShowResumeReveal()
@@ -1034,6 +828,7 @@ namespace InterviewSimulator.UI
             CoreSnapshot snapshot = core.Snapshot();
             ClearScreen();
             SetCanvasBackdrop(UiFactory.Night);
+            displayedInterview = snapshot;
             BuildBattleBackdrop();
 
             RectTransform flightFx = UiFactory.Stretch(screenRoot, "ResumeMoveFx");
@@ -1076,22 +871,37 @@ namespace InterviewSimulator.UI
             StartCoroutine(PlayResumeIntroEntry(paper, paperGroup, overlayGroup));
         }
 
+        // One horizon for the 2048x1152 room, portrait clipping and contact shadow.
+        private const float DeskY = 668f;
+        private float SeatX { get { return CanvasWidth * 0.5f; } }
+
         private void BuildBattleBackdrop()
         {
-            AddEnvelopeArt(canvas.transform, "CardBattleStage", interviewBackdropSprite, Color.white);
-            // The room illustration already contains the high-backed chair and desk.
-            // Lift it slightly so the seated opponent lines up with that furniture.
-            Transform roomArt = heroFrame == null ? null : heroFrame.Find("CardBattleStage");
-            RectTransform roomRect = roomArt as RectTransform;
-            if (roomRect != null)
+            float safe = layoutSafeArea.xMin * fullCanvasWidth / Mathf.Max(1,layoutScreenWidth);
+            float center = SeatX + safe;
+            float roomWidth = Mathf.Max(1600f, 2f * Mathf.Max(center,fullCanvasWidth-center));
+            float roomHeight = roomWidth * 9f / 16f;
+            // Pin the back edge of the tabletop, even when the viewport crops the ceiling.
+            float roomTop = DeskY - roomHeight * (905f / 1152f);
+            // Preserve enough floor below the desk on narrow displays.
+            if (roomTop + roomHeight < CanvasHeight)
             {
-                roomRect.anchoredPosition = new Vector2(0f, 24f);
+                roomHeight = (CanvasHeight - DeskY) * 1152f / 247f;
+                roomWidth = roomHeight * 16f / 9f;
+                roomTop = CanvasHeight - roomHeight;
             }
+            RectTransform room = UiFactory.Place(canvas.transform, "CardBattleStage", center-roomWidth/2f,
+                roomTop,roomWidth,roomHeight);
+            heroFrame = room;
+            room.SetSiblingIndex(canvasBackdrop.GetSiblingIndex()+1);
+            var art = room.gameObject.AddComponent<Image>();
+            art.sprite = interviewBackdropSprite;
+            art.raycastTarget = false;
             UiFactory.Image(screenRoot, "StageWash", 0f, 0f, CanvasWidth, CanvasHeight, UiFactory.WithAlpha(UiFactory.Night, 0.06f));
-            UiFactory.GradientImage(screenRoot, "TopFilm", 0f, 0f, CanvasWidth, 118f, UiFactory.WithAlpha(UiFactory.Night, 0.74f), UiFactory.WithAlpha(UiFactory.Night, 0f), false);
+            UiFactory.GradientImage(screenRoot, "TopFilm", 0f, 0f, CanvasWidth, 118f, UiFactory.WithAlpha(UiFactory.Night, 0f), UiFactory.WithAlpha(UiFactory.Night, 0.74f), false);
             UiFactory.GradientImage(screenRoot, "LeftFilm", 0f, 0f, 270f, CanvasHeight, UiFactory.WithAlpha(UiFactory.Night, 0.46f), UiFactory.WithAlpha(UiFactory.Night, 0f), true);
             UiFactory.GradientImage(screenRoot, "RightFilm", CanvasWidth - 260f, 0f, 260f, CanvasHeight, UiFactory.WithAlpha(UiFactory.Night, 0f), UiFactory.WithAlpha(UiFactory.Night, 0.34f), true);
-            UiFactory.GradientImage(screenRoot, "BottomFilm", 0f, 520f, CanvasWidth, 380f, UiFactory.WithAlpha(UiFactory.Night, 0f), UiFactory.WithAlpha(UiFactory.Night, 0.78f), false);
+            UiFactory.GradientImage(screenRoot, "BottomFilm", 0f, DeskY, CanvasWidth, CanvasHeight - DeskY, UiFactory.WithAlpha(UiFactory.Night, 0.54f), UiFactory.WithAlpha(UiFactory.Night, 0f), false);
             BuildBattleAtmosphere();
         }
 
@@ -1207,77 +1017,37 @@ namespace InterviewSimulator.UI
             {
                 UiFactory.SpriteImage(band, "Portrait", 13f, 15f, 38f, 38f, portrait, Color.white);
             }
-            UiFactory.Text(band, "File", "CANDIDATE  //  #" + snapshot.Resume.Id.Substring(0, 4).ToUpperInvariant(), 62f, 6f, width - 92f, 14f, 8, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(band, "File", "CANDIDATE  //  #" + snapshot.Resume.Id.Substring(0, Mathf.Min(4, snapshot.Resume.Id.Length)).ToUpperInvariant(), 62f, 6f, width - 92f, 14f, 8, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Text(band, "Candidate", snapshot.Resume.Candidate, 61f, 19f, 136f, 27f, 20, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(band, "CandidateMeta", snapshot.Resume.Age + " 岁  /  " + snapshot.Resume.Role, 62f, 46f, width - 86f, 15f, 9, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(band, "CandidateMeta", snapshot.Resume.Age + " 岁  /  " + snapshot.Resume.Role, 62f, 46f, width - 86f, 21f, 14, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
 
-            Text summary = UiFactory.Text(paper, "Summary", snapshot.Resume.Summary, 16f, 84f, width - 32f, 31f, 11, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Normal, 1.02f);
-            summary.resizeTextForBestFit = true;
-            summary.resizeTextMinSize = 9;
-            summary.resizeTextMaxSize = 11;
-            summary.verticalOverflow = VerticalWrapMode.Truncate;
-            UiFactory.Image(paper, "Rule", 16f, 119f, width - 32f, 2f, accent);
-            UiFactory.Image(paper, "RuleAccent", 16f, 118f, 70f, 4f, UiFactory.Crimson);
-
-            float cursor = 124f;
-            for (int i = 0; i < snapshot.Resume.Original.Count; i++)
+            // Prioritize the facts used in play. The full sheet stays available via Tab.
+            string header = snapshot.Resume.Summary.Split('\n')[0].Trim();
+            int split = header.IndexOf(' ');
+            if (split > 0) header = header.Substring(0,split)+"  ·  "+snapshot.Resume.Education+"\n"+header.Substring(split).Trim();
+            Text profile = UiFactory.Text(paper,"Profile",header,18f,83f,width-34f,53f,17,UiFactory.Ink,font,TextAnchor.MiddleLeft,FontStyle.Bold);
+            profile.resizeTextForBestFit = true;
+            profile.resizeTextMinSize = 13;
+            profile.resizeTextMaxSize = 17;
+            float cursor = 139f;
+            foreach (var entry in snapshot.Resume.Original)
             {
-                ResumeEntryData entry = snapshot.Resume.Original[i];
-                bool shortEntry = entry.Id == "edu";
-                Color labelFill = Color.Lerp(accent, UiFactory.White, 0.72f);
-                UiFactory.CutPanel(paper, "Label" + i, 16f, cursor, 68f, 17f, labelFill, UiFactory.Ink, 1f, false, 0f, 8);
-                UiFactory.Image(paper, "LabelBar" + i, 16f, cursor, 4f, 17f, accent);
-                UiFactory.Text(paper, "LabelText" + i, entry.Label, 25f, cursor, 58f, 17f, 9, UiFactory.PaperInk, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                Text entryText = UiFactory.Text(
-                    paper,
-                    "Entry" + i,
-                    entry.Text,
-                    16f,
-                    cursor + 18f,
-                    width - 32f,
-                    shortEntry ? 16f : 29f,
-                    11,
-                    UiFactory.PaperInk,
-                    font,
-                    TextAnchor.UpperLeft,
-                    FontStyle.Normal,
-                    1.02f);
-                entryText.resizeTextForBestFit = true;
-                entryText.resizeTextMinSize = 9;
-                entryText.resizeTextMaxSize = 11;
-                entryText.verticalOverflow = VerticalWrapMode.Truncate;
-                cursor += shortEntry ? 36f : 48f;
+                if (entry.Id == "edu") continue;
+                bool focus = snapshot.CurrentQuestion != null && snapshot.CurrentQuestion.Target == entry.Id;
+                bool attachment = entry.Label == "核查附件";
+                float row = entry.Id == "skill" ? 116f : 95f;
+                if (attachment) UiFactory.Image(paper,"EvidenceInset",11f,cursor-2f,width-22f,row-1f,UiFactory.WithAlpha(UiFactory.Steel,0.09f));
+                UiFactory.Image(paper, "Rail"+entry.Id, 18f, cursor, 5f, 22f, focus ? UiFactory.Crimson : accent);
+                UiFactory.Text(paper, "Label"+entry.Id, entry.Label, 30f, cursor, width-44f, 22f, 16,
+                    focus ? UiFactory.RedDark : UiFactory.Steel, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+                Text value = UiFactory.Text(paper, "Entry"+entry.Id, entry.Text, 18f, cursor+25f,
+                    width-34f, row-28f, 19, UiFactory.Ink, font, TextAnchor.UpperLeft, FontStyle.Bold, 1f);
+                value.resizeTextForBestFit = true;
+                value.resizeTextMinSize = 14;
+                value.resizeTextMaxSize = 19;
+                value.verticalOverflow = VerticalWrapMode.Truncate;
+                cursor += row;
             }
-
-            string skillLine = "技能  /  " + string.Join(" · ", snapshot.Resume.Skills.ToArray());
-            Text skills = UiFactory.Text(paper, "CompactSkills", skillLine, 16f, cursor + 1f, width - 32f, 27f, 9, UiFactory.PaperInk, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.02f);
-            skills.supportRichText = false;
-            skills.resizeTextForBestFit = true;
-            skills.resizeTextMinSize = 8;
-            skills.resizeTextMaxSize = 9;
-            skills.verticalOverflow = VerticalWrapMode.Truncate;
-
-            string latestNote = "";
-            for (int i = 0; i < snapshot.History.Count; i++)
-            {
-                HistoryEntry history = snapshot.History[i];
-                if (!string.IsNullOrEmpty(history.Annotation))
-                {
-                    latestNote = history.Annotation;
-                }
-            }
-            if (!string.IsNullOrEmpty(latestNote))
-            {
-                RectTransform note = UiFactory.Panel(paper, "CompactLatestNote", 12f, 344f, width - 24f, 29f, UiFactory.WithAlpha(UiFactory.Amber, 0.34f), UiFactory.WithAlpha(UiFactory.Ink, 0.28f), 1f, false, 0f, 8f);
-                UiFactory.Image(note, "CompactNoteRail", 0f, 0f, 4f, 27f, UiFactory.Crimson);
-                Text noteText = UiFactory.Text(note, "CompactNoteText", "最新批注  /  " + latestNote, 10f, 1f, width - 46f, 27f, 9, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold, 1.02f);
-                noteText.supportRichText = false;
-                noteText.resizeTextForBestFit = true;
-                noteText.resizeTextMinSize = 8;
-                noteText.resizeTextMaxSize = 9;
-                noteText.verticalOverflow = VerticalWrapMode.Truncate;
-            }
-
             string stamp = GetResumeStamp(snapshot.History);
             if (!string.IsNullOrEmpty(stamp))
             {
@@ -1287,7 +1057,8 @@ namespace InterviewSimulator.UI
                 UiFactory.Text(stampPanel, "CompactStampText", stamp, 0f, 0f, 78f, 22f, 11, stampColor, font, TextAnchor.MiddleCenter, FontStyle.Bold);
             }
 
-            UiFactory.Text(paper, "PaperFooter", "原始简历  //  纸面经历未改写", 16f, height - 23f, width - 32f, 15f, 8, UiFactory.PaperMuted, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            RouteButton(paper,"Original",IsMobileLayout ? "查阅原件" : "查阅原件   TAB",16,height-56,177,42,
+                UiFactory.Steel,UiFactory.White,delegate { ShowOriginal(snapshot); },17);
             return paperRoot;
         }
 
@@ -1320,7 +1091,7 @@ namespace InterviewSimulator.UI
             RectTransform headlineCard = UiFactory.CutPanel(overlay, "IntroHeadlineCard", 42f, 104f, 340f, 188f, UiFactory.Paper, UiFactory.Ink, 3f, true, 8f, 20);
             UiFactory.Image(headlineCard, "HeadlineAccent", 0f, 0f, 7f, 186f, UiFactory.Crimson);
             UiFactory.Text(headlineCard, "IntroHeadline", "先看清纸面，\n再决定怎么开口。", 20f, 14f, 300f, 96f, 32, UiFactory.Ink, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.02f);
-            UiFactory.Text(headlineCard, "IntroLead", "本局先完整展示随机抽到的原始简历。\n每轮只能调整说法，不能改写经历。", 22f, 118f, 296f, 56f, 13, UiFactory.InkSoft, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.16f);
+            UiFactory.Text(headlineCard, "IntroLead", "先看清这份简历里的关键事实。\n每轮只能调整说法，不能改写经历。", 22f, 118f, 296f, 56f, 13, UiFactory.InkSoft, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.16f);
 
             RectTransform profile = UiFactory.CutPanel(overlay, "CandidateBrief", 42f, 304f, 340f, 234f, UiFactory.Paper, UiFactory.Ink, 3f, true, 8f, 20);
             UiFactory.Image(profile, "CandidateAccent", 0f, 0f, 8f, 232f, accent);
@@ -1355,10 +1126,10 @@ namespace InterviewSimulator.UI
             RectTransform checklist = UiFactory.CutPanel(overlay, "ReadChecklist", rightX, 218f, 340f, 286f, UiFactory.Paper, UiFactory.Ink, 3f, true, 8f, 20);
             UiFactory.Text(checklist, "ChecklistTitle", "阅读确认清单  /  CHECK", 22f, 14f, 280f, 24f, 14, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Image(checklist, "ChecklistRule", 22f, 44f, 296f, 2f, UiFactory.WithAlpha(UiFactory.Ink, 0.16f));
-            AddCheckRow(checklist, 1, "记下纸面事实：数字、职责与结果", 58f);
-            AddCheckRow(checklist, 2, "找到经得住追问的证据落点", 110f);
-            AddCheckRow(checklist, 3, "找出能反复调用的数字与事实", 162f);
-            AddCheckRow(checklist, 4, "纸面经历不改，只调整你的说法", 214f);
+            AddCheckRow(checklist, 1, "区分亲自负责和协助复核", 58f);
+            AddCheckRow(checklist, 2, "把每个数字和原始记录配对", 110f);
+            AddCheckRow(checklist, 3, "留意样本范围和例外情况", 162f);
+            AddCheckRow(checklist, 4, "别把团队成果全算在自己名下", 214f);
 
             RectTransform reminder = UiFactory.CutPanel(overlay, "ResumeReminder", rightX, 526f, 340f, 148f, UiFactory.SkyPale, UiFactory.Ink, 3f, false, 0f, 20);
             UiFactory.Image(reminder, "ReminderRail", 0f, 0f, 6f, 146f, UiFactory.Blue);
@@ -1366,7 +1137,7 @@ namespace InterviewSimulator.UI
             UiFactory.Text(reminder, "ReminderText", "你不是来重写简历的。\n你是来练习：同一段经历，\n怎么讲得更可信、更有分量。", 48f, 20f, 268f, 110f, 14, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold, 1.16f);
 
             RectTransform enterHint = UiFactory.Panel(overlay, "EnterHintBand", rightX, 704f, 340f, 30f, UiFactory.WithAlpha(UiFactory.Paper, 0.94f), UiFactory.Ink, 2f, false, 0f, 14f);
-            UiFactory.Text(enterHint, "EnterHint", "确认已阅读  /  启动简历入席转场", 0f, 0f, 336f, 26f, 11, UiFactory.InkSoft, font, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UiFactory.Text(enterHint, "EnterHint", guideActive ? "第一轮有操作提示，可随时跳过" : "面试中可按 Tab 查阅原件", 0f, 0f, 336f, 26f, 11, UiFactory.InkSoft, font, TextAnchor.MiddleCenter, FontStyle.Bold);
             Button enterButton = UiFactory.CutButton(
                 overlay,
                 "EnterInterview",
@@ -1742,7 +1513,7 @@ namespace InterviewSimulator.UI
 
             paper.anchoredPosition = endPosition;
             paper.localScale = endScale;
-            paper.localEulerAngles = Vector3.zero;
+            paper.localEulerAngles = new Vector3(0f, 0f, -1.2f);
             paper.gameObject.SetActive(false);
             Destroy(paper.gameObject);
             compactResumeGroup.alpha = 1f;
@@ -1774,6 +1545,7 @@ namespace InterviewSimulator.UI
             Destroy(flightFx.gameObject);
             transitionBusy = false;
             inputUnlockAt = Time.unscaledTime + 0.14f;
+            ShowGuide(core.Snapshot());
         }
 
         private void BuildGameHeader(CoreSnapshot snapshot)
@@ -1826,9 +1598,9 @@ namespace InterviewSimulator.UI
             string secondary = "证据 " + snapshot.Evidence + "/" + GameRules.MaxEvidence +
                                "   ·   审查 " + snapshot.Pressure +
                                "   ·   " + snapshot.NarrativeLabel;
-            Text secondaryText = UiFactory.Text(bar, "CompactStatusLine", secondary, statsX, 49f, 360f, 20f, 11, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text secondaryText = UiFactory.Text(bar, "CompactStatusLine", secondary, statsX-249, 48f, 295f, 22f, 13, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             AddTextShadow(secondaryText, UiFactory.WithAlpha(UiFactory.Night, 0.9f), new Vector2(1.5f, -1.5f));
-            UiFactory.Image(bar, "PressureDot", CanvasWidth - 222f, 56f, 8f, 8f, pressureColor);
+            UiFactory.Image(bar, "PressureDot", statsX-265, 56f, 8f, 8f, pressureColor);
         }
 
         private void AddCompactStat(Transform parent, string name, string label, int value, float x, Color color)
@@ -1866,10 +1638,10 @@ namespace InterviewSimulator.UI
             {
                 UiFactory.SpriteImage(band, "Portrait", 26f, 16f, 74f, 74f, portrait, Color.white);
             }
-            UiFactory.Text(band, "File", "CANDIDATE FILE  //  #" + snapshot.Resume.Id.Substring(0, 4).ToUpperInvariant(), 122f, 12f, 300f, 18f, 9, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(band, "File", "CANDIDATE FILE  //  #" + snapshot.Resume.Id.Substring(0, Mathf.Min(4, snapshot.Resume.Id.Length)).ToUpperInvariant(), 122f, 12f, 300f, 18f, 9, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Text(band, "Candidate", snapshot.Resume.Candidate, 120f, 33f, 250f, 44f, 29, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Text(band, "CandidateMeta", snapshot.Resume.Age + " 岁  /  " + snapshot.Resume.City + "  /  应聘 " + snapshot.Resume.Role, 122f, 80f, 320f, 20f, 11, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(paper, "Summary", snapshot.Resume.Summary, 28f, 137f, width - 56f, 42f, 13, UiFactory.InkSoft, font, TextAnchor.UpperLeft, FontStyle.Normal, 1.12f);
+            UiFactory.Text(paper, "Summary", snapshot.Resume.Summary, 28f, 137f, width - 56f, 48f, 16, UiFactory.InkSoft, font, TextAnchor.UpperLeft, FontStyle.Normal, 1.12f);
             UiFactory.Image(paper, "Rule", 28f, 184f, width - 56f, 2f, accent);
             UiFactory.Image(paper, "RuleAccent", 28f, 183f, 94f, 4f, UiFactory.Crimson);
 
@@ -1881,9 +1653,12 @@ namespace InterviewSimulator.UI
                 Color labelFill = Color.Lerp(accent, UiFactory.White, 0.72f);
                 UiFactory.CutPanel(paper, "Label" + i, 28f, cursor, 82f, 22f, labelFill, UiFactory.Ink, 1f, false, 0f, 10);
                 UiFactory.Image(paper, "LabelBar" + i, 28f, cursor, 4f, 22f, accent);
-                UiFactory.Text(paper, "LabelText" + i, entry.Label, 38f, cursor, 70f, 22f, 9, UiFactory.PaperInk, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-                UiFactory.Text(paper, "Entry" + i, entry.Text, 28f, cursor + 26f, width - 56f, shortEntry ? 30f : 52f, 12, UiFactory.PaperInk, font, TextAnchor.UpperLeft, FontStyle.Normal, 1.10f);
-                cursor += shortEntry ? 54f : 74f;
+                UiFactory.Text(paper, "LabelText" + i, entry.Label, 38f, cursor, 70f, 22f, 14, UiFactory.PaperInk, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+                Text detail = UiFactory.Text(paper, "Entry" + i, entry.Text, 28f, cursor + 26f, width - 56f, shortEntry ? 30f : 70f, 17, UiFactory.PaperInk, font, TextAnchor.UpperLeft, FontStyle.Normal, 1.10f);
+                detail.resizeTextForBestFit = true;
+                detail.resizeTextMinSize = 14;
+                detail.resizeTextMaxSize = 17;
+                cursor += shortEntry ? 58f : 94f;
 
                 int latestNote = -1;
                 int roundNoteCount = 0;
@@ -1928,7 +1703,7 @@ namespace InterviewSimulator.UI
                 }
                 Color skillFill = i % 3 == 0 ? UiFactory.SkyPale : i % 3 == 1 ? UiFactory.WithAlpha(UiFactory.Amber, 0.7f) : UiFactory.WithAlpha(UiFactory.Lime, 0.72f);
                 UiFactory.CutPanel(paper, "Skill" + i, skillX, cursor, skillWidth, 24f, skillFill, UiFactory.Ink, 1f, false, 0f, 10);
-                UiFactory.Text(paper, "SkillText" + i, skill, skillX, cursor, skillWidth, 24f, 9, UiFactory.PaperInk, font, TextAnchor.MiddleCenter, FontStyle.Bold);
+                UiFactory.Text(paper, "SkillText" + i, skill, skillX, cursor, skillWidth, 24f, 13, UiFactory.PaperInk, font, TextAnchor.MiddleCenter, FontStyle.Bold);
                 skillX += skillWidth + 6f;
             }
 
@@ -1986,9 +1761,7 @@ namespace InterviewSimulator.UI
 
             // Keep the opponent in the illustrated room instead of trapping the
             // portrait inside a second, rectangular card.
-            float stageX = width >= 1500f
-                ? Mathf.Clamp(width * 0.19f, 258f, 394f)
-                : 258f;
+            float stageX = SeatX - x - 294f;
             RectTransform stage = UiFactory.Place(panel, "InterviewerStage", stageX, 0f, 588f, 540f);
             UiFactory.GradientImage(
                 stage,
@@ -2031,27 +1804,20 @@ namespace InterviewSimulator.UI
             CanvasGroup burstGroup;
             BuildBattleReactionBurst(stage, reactionPlayed ? mood : InterviewerMood.Neutral, out burst, out burstGroup);
 
-            RectTransform actor = UiFactory.Place(stage, "InterviewerActor", -34f, 22f, 656f, 680f);
+            // Keep the moving portrait behind the actual desk, without redrawing the room.
+            float table = DeskY - y;
+            RectTransform seat = UiFactory.Place(stage, "Seated", -108f, -90f, 804f, table+90f);
+            seat.gameObject.AddComponent<RectMask2D>();
+            RectTransform actor = UiFactory.Place(seat, "InterviewerActor", 74f,112f,656f,680f);
             actor.pivot = new Vector2(0.5f, 0.5f);
-            actor.anchoredPosition = new Vector2(294f, -362f);
-            Sprite closePortrait = LoadSpriteCrop(
-                snapshot.Resume.InterviewerPortrait,
-                216f / 1024f,
-                410f / 1024f,
-                592f / 1024f,
-                614f / 1024f);
+            actor.anchoredPosition = new Vector2(402f, -452f);
+            Sprite closePortrait = LoadSpriteCrop(snapshot.Resume.InterviewerPortrait,
+                216f / 1024f, 410f / 1024f, 592f / 1024f, 614f / 1024f);
             UiFactory.SpriteImage(actor, "InterviewerCloseUp", 0f, 0f, 656f, 680f, closePortrait, Color.white, true);
+            UiFactory.RadialGlowImage(stage, "DeskContact", -14f, table - 20f, 616f, 54f,
+                UiFactory.WithAlpha(UiFactory.Hex("#190F1C"), 0.56f));
 
-            // Reuse the room's own foreground desk as an occlusion mask so the
-            // interviewer sits behind the real tabletop instead of floating above it.
-            RectTransform deskForeground = UiFactory.Place(panel, "RoomDeskForeground", -261f, 665f, width + 389f, 229f);
-            RawImage deskRaw = deskForeground.gameObject.AddComponent<RawImage>();
-            deskRaw.texture = interviewBackdropSprite != null ? interviewBackdropSprite.texture : null;
-            deskRaw.uvRect = new Rect(0f, 0f, 1f, 0.25f);
-            deskRaw.color = Color.white;
-            deskRaw.raycastTarget = false;
-
-            float namePlateY = snapshot.Phase == InterviewPhase.Outcome ? 380f : 544f;
+            float namePlateY = snapshot.Phase == InterviewPhase.Outcome ? 380f : 457f;
             RectTransform namePlate = UiFactory.Panel(
                 panel,
                 "InterviewerNamePlate",
@@ -2081,7 +1847,7 @@ namespace InterviewSimulator.UI
                 FontStyle.Bold);
             interviewerName.resizeTextForBestFit = true;
             interviewerName.resizeTextMinSize = 8;
-            interviewerName.resizeTextMaxSize = 10;
+            interviewerName.resizeTextMaxSize = 14;
             interviewerName.verticalOverflow = VerticalWrapMode.Truncate;
             Text interviewerStyle = UiFactory.Text(
                 namePlate,
@@ -2098,7 +1864,7 @@ namespace InterviewSimulator.UI
                 FontStyle.Bold);
             interviewerStyle.resizeTextForBestFit = true;
             interviewerStyle.resizeTextMinSize = 7;
-            interviewerStyle.resizeTextMaxSize = 8;
+            interviewerStyle.resizeTextMaxSize = 12;
             interviewerStyle.verticalOverflow = VerticalWrapMode.Truncate;
 
             RectTransform badgeFill = UiFactory.CutPanel(
@@ -2271,8 +2037,29 @@ namespace InterviewSimulator.UI
             UiFactory.Image(rightArm, "ArmTopRight", 8f, 5f, 58f, 5f, UiFactory.WithAlpha(UiFactory.Amber, 0.4f));
         }
 
-        private RectTransform BuildBattleSpeechBubble(RectTransform panel, Color border, float height = 300f)
+        // Measure at the rendered width before adding the paper, tail and shadow.
+        private static RectTransform SpeechContent(RectTransform panel)
         {
+            return UiFactory.Place(panel, "SpeechContent", 0f, 0f, 526f, 0f);
+        }
+
+        private static float FitSpeechText(Text text, float available, int minimum)
+        {
+            float natural = Mathf.Ceil(text.preferredHeight) + 3f;
+            float height = Mathf.Min(available, natural);
+            text.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            if (natural > available)
+            {
+                text.resizeTextMinSize = minimum;
+                text.resizeTextMaxSize = text.fontSize;
+                text.resizeTextForBestFit = true;
+            }
+            return height;
+        }
+
+        private void FrameSpeech(RectTransform content, Color border, float height)
+        {
+            var panel = (RectTransform)content.parent;
             Color bubbleFill = UiFactory.Hex("#FFF9E9");
             float bubbleX = Mathf.Max(580f, panel.rect.width - 658f);
             const float bubbleY = 10f;
@@ -2284,14 +2071,14 @@ namespace InterviewSimulator.UI
             Color shadowColor = UiFactory.WithAlpha(UiFactory.Night, 0.42f);
             shadow.Configure(shadowColor, shadowColor, 4f, bubbleBodyOffset, 21f);
             shadow.TailTipX = 42f;
-            shadow.TailTipY = 322f;
+            shadow.TailTipY = bubbleHeight * 0.82f;
             shadow.TailWidth = 42f;
 
             RectTransform bubbleRoot = UiFactory.Place(panel, "SpeechBubbleGraphic", bubbleX, bubbleY, bubbleWidth, bubbleHeight);
             SpeechBubbleGraphic bubbleShape = bubbleRoot.gameObject.AddComponent<SpeechBubbleGraphic>();
             bubbleShape.Configure(bubbleFill, UiFactory.Ink, 4f, bubbleBodyOffset, 21f);
             bubbleShape.TailTipX = 42f;
-            bubbleShape.TailTipY = 322f;
+            bubbleShape.TailTipY = bubbleHeight * 0.82f;
             bubbleShape.TailWidth = 42f;
 
             RectTransform bubble = UiFactory.Place(bubbleRoot, "SpeechBubble", 96f, 12f, 526f, height - 12f);
@@ -2308,7 +2095,8 @@ namespace InterviewSimulator.UI
                 true);
             UiFactory.Image(bubble, "SpeechAccentRail", 0f, 0f, 8f, innerHeight, border);
             UiFactory.Image(bubble, "SpeechCornerFold", 492f, 0f, 30f, 8f, UiFactory.WithAlpha(UiFactory.Amber, 0.76f));
-            return bubble;
+            content.SetParent(bubble, false);
+            content.sizeDelta = bubble.sizeDelta;
         }
 
         private void BuildBattleReactionBurst(
@@ -2395,82 +2183,27 @@ namespace InterviewSimulator.UI
 
         private void BuildBattleTempoTray(CoreSnapshot snapshot)
         {
-            RectTransform tray = UiFactory.Place(screenRoot, "TempoTray", 14f, 72f, 328f, 306f);
-            Text title = UiFactory.Text(
-                tray,
-                "TempoTrayTitle",
-                "临场牌组  /  专注 " + snapshot.Focus + "/" + snapshot.MaxFocus,
-                2f,
-                0f,
-                180f,
-                24f,
-                14,
-                UiFactory.White,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
-            AddTextShadow(title, UiFactory.WithAlpha(UiFactory.Night, 0.94f), new Vector2(1.5f, -1.5f));
-            string trayHint = snapshot.ActiveTempoCard != TempoCardKind.None
-                ? "已出 " + snapshot.ActiveTempoCardTitle
-                : snapshot.Focus <= 0
-                    ? "专注耗尽"
-                    : snapshot.Phase == InterviewPhase.Question
-                        ? "抽牌 " + snapshot.TempoDrawCount + " · 弃牌 " + snapshot.TempoDiscardCount
-                        : "洗牌 " + snapshot.TempoCycle + " · 弃牌 " + snapshot.TempoDiscardCount;
-            Text hint = UiFactory.Text(
-                tray,
-                "TempoTrayHint",
-                trayHint,
-                176f,
-                2f,
-                82f,
-                20f,
-                9,
-                UiFactory.Ice,
-                font,
-                TextAnchor.MiddleRight,
-                FontStyle.Bold);
-            AddTextShadow(hint, UiFactory.WithAlpha(UiFactory.Night, 0.94f), new Vector2(1.5f, -1.5f));
-            UiFactory.CutButton(
-                tray,
-                "DeckArchiveButton",
-                "档案",
-                264f,
-                0f,
-                60f,
-                25f,
-                UiFactory.WithAlpha(UiFactory.Night, 0.9f),
-                UiFactory.White,
-                font,
-                delegate { ShowDeckArchive(snapshot); },
-                10,
-                false,
-                UiFactory.WithAlpha(UiFactory.Amber, 0.88f),
-                TextAnchor.MiddleCenter,
-                12);
-            Text rhythm = UiFactory.Text(
-                tray,
-                "RhythmLabel",
-                "牌势 " + snapshot.RhythmChainLabel + "   ·   论证 " + snapshot.RhythmCompleted + " / 洗牌 " + snapshot.TempoCycle,
-                2f,
-                33f,
-                320f,
-                20f,
-                10,
-                UiFactory.Amber,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
-            AddTextShadow(rhythm, UiFactory.WithAlpha(UiFactory.Night, 0.95f), new Vector2(1.5f, -1.5f));
-            Image rhythmRelease = UiFactory.Image(
-                tray,
-                "RhythmReleaseLine",
-                8f,
-                59f,
-                304f,
-                2f,
-                UiFactory.WithAlpha(UiFactory.Amber, 0.24f));
-            rhythmRelease.raycastTarget = false;
+            RectTransform tray = UiFactory.Place(screenRoot, "TempoTray", 14f, 72f, 328f, 294f);
+            bool played = snapshot.ActiveTempoCard != TempoCardKind.None;
+            bool canPlay = !played && snapshot.Phase == InterviewPhase.Question && snapshot.Focus > 0;
+            string hint = snapshot.Focus == 0
+                ? "可信和诚信本轮都不降，恢复 1 专注"
+                : played ? "本轮已用「" + snapshot.ActiveTempoCardTitle + "」，下轮可再选"
+                : canPlay ? "答题前可选一项，消耗 1 专注"
+                : "本轮已作答，下轮答题前可选";
+            UiFactory.CutPanel(tray, "TempoHeader", 0, 0, 328, 65, UiFactory.WithAlpha(UiFactory.Night, 0.95f),
+                UiFactory.WithAlpha(UiFactory.Ice, 0.45f), 1f, false, 0f, 10);
+            UiFactory.Text(tray, "TempoTrayTitle", "临场技巧", 12, 3, 108, 31, 22, UiFactory.White,
+                font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(tray, "FocusCount", "专注 " + snapshot.Focus + "/" + snapshot.MaxFocus,
+                124, 4, 110, 30, 19, UiFactory.Amber, font, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UiFactory.CutButton(tray, "DeckArchiveButton", "说明", 250, 5, 70, 30, UiFactory.Steel,
+                UiFactory.White, font, delegate { ShowDeckArchive(snapshot); }, 16, false, UiFactory.Ice,
+                TextAnchor.MiddleCenter, 7);
+            UiFactory.Text(tray, "TempoTrayHint", hint, 12, 33, 306, 27, 17, UiFactory.Ice,
+                font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Image rhythmRelease = UiFactory.Image(tray, "RhythmReleaseLine", 8, 64, 312, 2,
+                UiFactory.WithAlpha(UiFactory.Amber, 0.4f));
 
             for (int i = 0; i < snapshot.TempoHand.Count && i < 3; i++)
             {
@@ -2487,9 +2220,7 @@ namespace InterviewSimulator.UI
                     snapshot,
                     card,
                     uses,
-                    "手牌",
-                    8f + (i == 1 ? 4f : 0f),
-                    68f + i * 67f,
+                    0f, 71f + i * 74f,
                     rhythmRelease);
             }
         }
@@ -2521,7 +2252,7 @@ namespace InterviewSimulator.UI
             RectTransform boardFill = UiFactory.CutPanel(
                 overlay,
                 "DeckArchiveBoard",
-                156f,
+                (CanvasWidth - 1128f) * 0.5f,
                 44f,
                 1128f,
                 812f,
@@ -2553,12 +2284,12 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 boardFill,
                 "DeckArchiveKicker",
-                "LIVE DECK  //  本局牌组档案",
+                "本局技巧  /  使用说明",
                 40f,
                 22f,
                 500f,
                 20f,
-                10,
+                14,
                 UiFactory.Amber,
                 font,
                 TextAnchor.MiddleLeft,
@@ -2566,7 +2297,7 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 boardFill,
                 "DeckArchiveTitle",
-                "六张牌，一条会重排的牌势。",
+                "每轮答题前，最多用一项技巧",
                 40f,
                 44f,
                 620f,
@@ -2579,12 +2310,12 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 boardFill,
                 "DeckArchiveSubtitle",
-                "未打出的牌留在手里；打出的牌进入弃牌堆。抽牌堆耗尽后才会洗回，第二次打出的牌升级为熟练牌。",
+                "使用消耗 1 专注。本轮可信和诚信都不下降，结算时恢复 1 专注。",
                 40f,
                 82f,
                 650f,
                 24f,
-                10,
+                16,
                 UiFactory.Ice,
                 font,
                 TextAnchor.MiddleLeft,
@@ -2599,7 +2330,7 @@ namespace InterviewSimulator.UI
                 108f,
                 UiFactory.Sky);
             AddDeckArchiveMetric(boardFill, "已洗回", snapshot.TempoCycle.ToString("00"), 936f, 72f, UiFactory.Ice);
-            AddDeckArchiveMetric(boardFill, "完整论证", snapshot.RhythmCompleted.ToString("00"), 1018f, 72f, UiFactory.Amber);
+            AddDeckArchiveMetric(boardFill, "组合", snapshot.RhythmCompleted.ToString("00"), 1018f, 72f, UiFactory.Amber);
 
             RectTransform ruleBand = UiFactory.CutPanel(
                 boardFill,
@@ -2618,13 +2349,13 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 ruleBand,
                 "RuleBandText",
-                "规划重点  /  留牌跨轮保留  ·  抽牌堆耗尽后弃牌堆洗回  ·  同一张牌第 " +
-                GameRules.TempoCardMasteryUses + " 次打出进入熟练",
+                "没用的牌会保留，打出的牌在抽完后洗回。同一技巧从第 " +
+                GameRules.TempoCardMasteryUses + " 次使用起强化。",
                 18f,
                 0f,
                 1008f,
                 38f,
-                10,
+                17,
                 UiFactory.Ice,
                 font,
                 TextAnchor.MiddleLeft,
@@ -2669,38 +2400,17 @@ namespace InterviewSimulator.UI
                 0f,
                 12);
             UiFactory.Image(rhythmBand, "RhythmBandRail", 0f, 0f, 5f, 52f, UiFactory.Amber);
-            UiFactory.Text(
-                rhythmBand,
-                "RhythmBandTitle",
-                "当前牌势  /  " + snapshot.RhythmChainLabel,
-                16f,
-                5f,
-                742f,
-                21f,
-                11,
-                UiFactory.White,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
-            UiFactory.Text(
-                rhythmBand,
-                "RhythmBandHint",
-                "稳场、举证、定调各一张形成完整论证；同系连续落下会重排牌势。已重排 " +
-                snapshot.RhythmBroken + " 次 · 熟练出牌 " + snapshot.TempoMasteredPlays + " 次",
-                16f,
-                27f,
-                742f,
-                20f,
-                9,
-                UiFactory.Ice,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
+            UiFactory.Text(rhythmBand, "RhythmBandTitle", "当前组合  ·  " + snapshot.RhythmChainLabel,
+                16, 2, 752, 25, 16, UiFactory.White, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(rhythmBand, "RhythmBandHint",
+                "集齐稳场、举证、定调，录用 +" + GameRules.RhythmOfferBonus + "、可信 +" + GameRules.RhythmTrustBonus +
+                "、专注 +1。重复类型会重新计数。",
+                16, 26, 752, 26, 15, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
 
             UiFactory.CutButton(
                 boardFill,
                 "DeckArchiveClose",
-                "收起档案  →",
+                "返回面试",
                 862f,
                 720f,
                 218f,
@@ -2709,7 +2419,7 @@ namespace InterviewSimulator.UI
                 UiFactory.White,
                 font,
                 delegate { Destroy(overlay.gameObject); },
-                14,
+                19,
                 true,
                 UiFactory.Ink,
                 TextAnchor.MiddleCenter,
@@ -2719,10 +2429,10 @@ namespace InterviewSimulator.UI
                 "DeckArchiveDismissHint",
                 IsMobileLayout ? "轻点空白处关闭 · 不会改变牌堆顺序" : "点击空白处或按 ESC 关闭 · 不会改变牌堆顺序",
                 106f,
-                786f,
+                780f,
                 918f,
-                14f,
-                8,
+                22f,
+                14,
                 UiFactory.WithAlpha(UiFactory.Ice, 0.66f),
                 font,
                 TextAnchor.MiddleCenter,
@@ -2764,8 +2474,8 @@ namespace InterviewSimulator.UI
                 12f,
                 6f,
                 width - 18f,
-                16f,
-                8,
+                19f,
+                13,
                 UiFactory.Ice,
                 font,
                 TextAnchor.MiddleLeft,
@@ -2852,12 +2562,12 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 surface,
                 "ArchiveFamily",
-                card.FamilyGlyph + "  " + card.FamilyLabel + "牌",
+                card.FamilyLabel,
                 76f,
                 14f,
                 148f,
-                15f,
-                8,
+                18f,
+                14,
                 familyAccent,
                 font,
                 TextAnchor.MiddleLeft,
@@ -2867,10 +2577,10 @@ namespace InterviewSimulator.UI
                 "ArchiveTitle",
                 card.Title,
                 76f,
-                29f,
+                33f,
                 154f,
                 28f,
-                17,
+                20,
                 UiFactory.White,
                 font,
                 TextAnchor.MiddleLeft,
@@ -2897,46 +2607,29 @@ namespace InterviewSimulator.UI
                 0f,
                 72f,
                 22f,
-                8,
+                14,
                 Color.Lerp(zoneAccent, UiFactory.White, 0.42f),
                 font,
                 TextAnchor.MiddleCenter,
                 FontStyle.Bold);
 
             UiFactory.Image(surface, "ArchiveRuleLine", 18f, 68f, width - 36f, 1f, UiFactory.WithAlpha(UiFactory.Ice, 0.16f));
-            Text ruleText = UiFactory.Text(
-                surface,
-                "ArchiveRule",
-                mastered ? card.MasteryRule : card.Rule,
-                18f,
-                78f,
-                width - 36f,
-                50f,
-                12,
-                mastered ? UiFactory.Amber : UiFactory.Ice,
-                font,
-                TextAnchor.UpperLeft,
-                FontStyle.Bold,
-                1.08f);
-            ruleText.supportRichText = false;
-            ruleText.resizeTextForBestFit = true;
-            ruleText.resizeTextMinSize = 9;
-            ruleText.resizeTextMaxSize = 12;
-            ruleText.verticalOverflow = VerticalWrapMode.Truncate;
-
-            UiFactory.Text(
-                surface,
-                "ArchiveMasteryLabel",
-                "熟练进度",
-                18f,
-                142f,
-                74f,
-                18f,
-                8,
-                UiFactory.Ice,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
+            bool enhanced = GameRules.TempoEffectIsEnhanced(uses, active);
+            for (int row = 0; row < 2; row++)
+            {
+                bool upgrade = row == 1;
+                Color lineColor = upgrade == enhanced ? UiFactory.Amber : UiFactory.Ice;
+                float top = 75f + row * 29f;
+                UiFactory.Text(surface, "EffectLabel" + row, upgrade ? "强化" : "普通", 18, top, 40, 26,
+                    14, lineColor, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+                Text effect = UiFactory.Text(surface, "EffectValue" + row, upgrade ? card.MasteryRule : card.Rule,
+                    61, top, width - 74f, 26, 16, lineColor, font, TextAnchor.MiddleLeft, FontStyle.Bold, 1f);
+                effect.resizeTextForBestFit = true;
+                effect.resizeTextMinSize = 14;
+                effect.resizeTextMaxSize = 16;
+            }
+            UiFactory.Text(surface, "ArchiveMasteryLabel", "本局使用", 18, 136, 74, 29,
+                15, UiFactory.Ice, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             for (int i = 0; i < GameRules.TempoCardMasteryUses; i++)
             {
                 bool filled = i < uses;
@@ -2954,23 +2647,9 @@ namespace InterviewSimulator.UI
                     0f,
                     4);
             }
-            UiFactory.Text(
-                surface,
-                "ArchiveMasteryText",
-                mastered
-                    ? "2 / 2  ·  熟练已生效"
-                    : uses == 1
-                        ? "1 / 2  ·  再打一次升级"
-                        : "0 / 2  ·  尚未使用",
-                188f,
-                140f,
-                126f,
-                21f,
-                9,
-                mastered ? UiFactory.Amber : UiFactory.Ice,
-                font,
-                TextAnchor.MiddleRight,
-                FontStyle.Bold);
+            string progress = mastered ? "已强化" : uses == 1 ? "下次强化" : "尚未使用";
+            UiFactory.Text(surface, "ArchiveMasteryText", uses + " 次 · " + progress, 180, 136, 132, 29,
+                15, enhanced ? UiFactory.Amber : UiFactory.Ice, font, TextAnchor.MiddleRight, FontStyle.Bold);
 
             RectTransform zoneHint = UiFactory.CutPanel(
                 surface,
@@ -3000,7 +2679,7 @@ namespace InterviewSimulator.UI
                 FontStyle.Bold);
             hint.resizeTextForBestFit = true;
             hint.resizeTextMinSize = 8;
-            hint.resizeTextMaxSize = 9;
+            hint.resizeTextMaxSize = 14;
             hint.verticalOverflow = VerticalWrapMode.Truncate;
         }
 
@@ -3008,17 +2687,17 @@ namespace InterviewSimulator.UI
         {
             if (active)
             {
-                return "本轮已经打出；回合结束后进入弃牌堆，留到下一次洗回。";
+                return "本轮已使用，结算后进入弃牌堆。";
             }
             if (inHand)
             {
-                return "未打出的牌会跨轮保留；也可以继续等待，直到牌势合适再出。";
+                return "本轮不用，下轮仍可选。";
             }
             if (inDiscard)
             {
-                return "已经进入弃牌堆；抽牌堆耗尽时会洗回，抽牌顺序不会提前显示。";
+                return "已用过，抽完后会洗回。";
             }
-            return "仍在抽牌堆中；这里只显示所在牌堆，不透露下一张抽牌顺序。";
+            return "尚未抽到，之后有机会抽到。";
         }
 
         private IEnumerator PlayDeckArchiveEntry(CanvasGroup group)
@@ -3050,137 +2729,61 @@ namespace InterviewSimulator.UI
             CoreSnapshot snapshot,
             TempoCardData card,
             int cardUses,
-            string slot,
             float x,
             float y,
             Graphic releaseLine)
         {
-            const float width = 304f;
-            const float height = 60f;
+            const float width = 328f;
+            const float height = 68f;
             bool active = snapshot.ActiveTempoCard == card.Kind;
             bool available = snapshot.Phase == InterviewPhase.Question &&
-                             snapshot.ActiveTempoCard == TempoCardKind.None &&
-                             snapshot.Focus > 0;
-            bool mastered = cardUses >= GameRules.TempoCardMasteryUses;
-            Color paper = active ? UiFactory.SkyPale : UiFactory.Paper;
+                             snapshot.ActiveTempoCard == TempoCardKind.None && snapshot.Focus > 0;
+            bool enhanced = GameRules.TempoEffectIsEnhanced(cardUses, active);
+            Color accent = card.Family == TempoCardFamily.Proof ? UiFactory.Hex("#076B67")
+                : card.Family == TempoCardFamily.Frame ? UiFactory.Hex("#854321") : UiFactory.Steel;
+            Color paper = active ? UiFactory.Hex("#CDF5E6") : available ? UiFactory.Paper : UiFactory.Hex("#D6DFEA");
             TempoCardKind captured = card.Kind;
-            Button button = UiFactory.CutButton(
-                tray,
-                "TempoCard" + card.Id,
-                "",
-                x,
-                y,
-                width,
-                height,
-                paper,
-                UiFactory.Ink,
-                font,
-                null,
-                10,
-                true,
-                active ? UiFactory.Crimson : UiFactory.WithAlpha(UiFactory.Ice, 0.74f),
-                TextAnchor.MiddleLeft,
-                12);
-            button.interactable = available;
+            Button button = UiFactory.CutButton(tray, "TempoCard" + card.Id, "", x, y, width, height,
+                paper, UiFactory.Ink, font, null, 10, false, active ? UiFactory.Hex("#137453") : UiFactory.Ink,
+                TextAnchor.MiddleLeft, 10);
+            RectTransform clickable = (RectTransform)button.transform;
+            RectTransform cardFrame = (RectTransform)clickable.parent;
+            clickable.Find("Label").gameObject.SetActive(false);
             ColorBlock colors = button.colors;
             colors.disabledColor = Color.white;
             button.colors = colors;
-            RectTransform clickable = (RectTransform)button.transform;
-            RectTransform cardFrame = (RectTransform)clickable.parent;
-            Transform label = clickable.Find("Label");
-            if (label != null)
-            {
-                label.gameObject.SetActive(false);
-            }
-            CanvasGroup cardGroup = ((RectTransform)clickable.parent).gameObject.AddComponent<CanvasGroup>();
-            cardGroup.alpha = available || active ? 1f : 0.58f;
-
-            RectTransform glyph = UiFactory.CutPanel(
-                clickable,
-                "TempoGlyph",
-                7f,
-                10f,
-                34f,
-                36f,
-                active ? UiFactory.Crimson : UiFactory.Steel,
-                UiFactory.Ink,
-                1.5f,
-                false,
-                0f,
-                6);
-            UiFactory.Text(
-                glyph,
-                "TempoGlyphText",
-                card.Glyph,
-                0f,
-                0f,
-                34f,
-                36f,
-                14,
-                UiFactory.White,
-                font,
-                TextAnchor.MiddleCenter,
-                FontStyle.Bold);
-            UiFactory.Text(
-                clickable,
-                "TempoState",
-                active
-                    ? mastered
-                        ? "已打出 · 熟练触发"
-                        : cardUses >= 1
-                            ? "已打出 · 熟练进度 1/" + GameRules.TempoCardMasteryUses
-                            : "已打出 · " + card.FamilyLabel + "牌势"
-                    : mastered
-                        ? "熟练牌 · 再打即强化"
-                        : slot + " · " +
-                          (cardUses == 1
-                              ? "熟练进度 1/" + GameRules.TempoCardMasteryUses
-                              : "新牌 0/" + GameRules.TempoCardMasteryUses),
-                50f,
-                4f,
-                230f,
-                14f,
-                8,
-                UiFactory.InkSoft,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
-            UiFactory.Text(
-                clickable,
-                "TempoCardTitle",
-                card.FamilyGlyph + " " + card.FamilyLabel + "  /  " + card.Title,
-                49f,
-                16f,
-                238f,
-                21f,
-                13,
-                UiFactory.Ink,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
-            Text rule = UiFactory.Text(
-                clickable,
-                "TempoRule",
-                mastered ? card.MasteryRule : card.Rule,
-                50f,
-                36f,
-                238f,
-                19f,
-                9,
-                UiFactory.InkSoft,
-                font,
-                TextAnchor.UpperLeft,
-                FontStyle.Normal,
-                1.02f);
-            rule.supportRichText = false;
+            button.interactable = available;
+            string state = active ? (enhanced ? "强化生效" : "已使用")
+                : snapshot.Focus == 0 ? "专注不足"
+                : !available ? "下轮可选"
+                : enhanced ? "强化使用" : IsMobileLayout ? "轻触使用" : "点击使用";
+            Color badge = active ? UiFactory.Hex("#106447") : available ? accent : UiFactory.Hex("#536379");
+            RectTransform family = UiFactory.CutPanel(clickable, "TempoGlyph", 7, 7, 37, 50, badge,
+                badge, 1f, false, 0, 6);
+            UiFactory.Text(family, "TempoGlyphText", card.FamilyLabel.Substring(0, 1) + "\n" + card.FamilyLabel.Substring(1),
+                0, 0, 35, 48, 16, UiFactory.White, font, TextAnchor.MiddleCenter, FontStyle.Bold, 0.87f);
+            UiFactory.Text(clickable, "TempoCardTitle", card.Title, 54, 3, 150, 29, 21,
+                UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(clickable, "TempoState", state, 195, 4, 118, 27, 16, badge,
+                font, TextAnchor.MiddleRight, FontStyle.Bold);
+            string effect = enhanced ? card.MasteryRule : card.Rule;
+            if (available && card.Kind == TempoCardKind.Portfolio && snapshot.Evidence >= GameRules.MaxEvidence)
+                effect = effect.Replace("证据 +1", "证据已满");
+            if (available && card.Kind == TempoCardKind.Water && snapshot.Pressure == 0)
+                effect = effect.Replace("审查 −" + (enhanced ? GameRules.MasteredWaterPressureRelief : GameRules.WaterPressureRelief), "审查已为零");
+            Text rule = UiFactory.Text(clickable, "TempoRule", effect, 54, 32, 263, 28, 17,
+                UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold, 1f);
             rule.resizeTextForBestFit = true;
-            rule.resizeTextMinSize = 8;
-            rule.resizeTextMaxSize = 10;
+            rule.resizeTextMinSize = 14;
+            rule.resizeTextMaxSize = 17;
             rule.verticalOverflow = VerticalWrapMode.Truncate;
-            UiFactory.Image(clickable, "TempoCardRuleLine", 48f, 33f, 240f, 1f, UiFactory.WithAlpha(UiFactory.Ink, 0.16f));
-
-            RectTransform frame = (RectTransform)clickable.parent;
-            ButtonMotion motion = frame.GetComponent<ButtonMotion>();
+            if (!available)
+            {
+                cardFrame.GetComponent<ButtonMotion>().enabled = false;
+                return;
+            }
+            button.onClick.AddListener(delegate { if (InputReady() && !cardPlayBusy) ActivateTempoCard(captured); });
+            ButtonMotion motion = cardFrame.GetComponent<ButtonMotion>();
             if (motion != null)
             {
                 motion.ConfigureHover(new Vector2(6f, 0f), 1.02f, 0f);
@@ -3195,7 +2798,7 @@ namespace InterviewSimulator.UI
                 motion,
                 cardFrame.GetComponent<Image>(),
                 releaseLine,
-                clickable.Find("TempoState").GetComponent<Text>(),
+                rule,
                 delegate
                 {
                     PlayCardThen(cardFrame, delegate { ActivateTempoCard(captured); });
@@ -3350,9 +2953,7 @@ namespace InterviewSimulator.UI
                 42f,
                 4f,
                 456f,
-                40f,
-                10,
-                UiFactory.Ink,
+                40f, 15, UiFactory.Ink,
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold,
@@ -3402,7 +3003,7 @@ namespace InterviewSimulator.UI
             {
                 string compactText = conceded
                     ? "交锋暂缓  /  " + agenda.Title + "  ·  审查 +" + snapshot.AgendaConcessionCost
-                    : "交锋目标  /  " + agenda.Title + "  ·  " + agenda.Condition +
+                    : agenda.Title + "  ·  " + agenda.Condition +
                       "  →  " + agenda.Reward;
                 Text line = UiFactory.Text(
                     strip,
@@ -3418,8 +3019,8 @@ namespace InterviewSimulator.UI
                     TextAnchor.MiddleLeft,
                     FontStyle.Bold);
                 line.resizeTextForBestFit = true;
-                line.resizeTextMinSize = 8;
-                line.resizeTextMaxSize = 10;
+                line.resizeTextMinSize = 12;
+                line.resizeTextMaxSize = 15;
                 line.verticalOverflow = VerticalWrapMode.Truncate;
                 return;
             }
@@ -3427,13 +3028,11 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 strip,
                 "AgendaLabel",
-                "本轮交锋  /  " + agenda.Title,
+                "交锋  ·  " + agenda.Title,
                 12f,
                 5f,
                 374f,
-                22f,
-                12,
-                UiFactory.RedDark,
+                22f, 16, UiFactory.RedDark,
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold);
@@ -3444,9 +3043,7 @@ namespace InterviewSimulator.UI
                 12f,
                 27f,
                 480f,
-                19f,
-                10,
-                UiFactory.Ink,
+                19f, 15, UiFactory.Ink,
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold);
@@ -3457,9 +3054,7 @@ namespace InterviewSimulator.UI
                 12f,
                 48f,
                 480f,
-                18f,
-                9,
-                UiFactory.InkSoft,
+                18f, 14, UiFactory.InkSoft,
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold);
@@ -3504,14 +3099,14 @@ namespace InterviewSimulator.UI
 
         private void BuildBattleQuestionPhase(RectTransform panel, QuestionData question, CoreSnapshot snapshot, Color accent)
         {
-            const float bubbleHeight = 372f;
-            RectTransform bubble = BuildBattleSpeechBubble(panel, UiFactory.WithAlpha(accent, 0.98f), bubbleHeight);
+            RectTransform bubble = SpeechContent(panel);
             bool hasEvent = BuildBattleEventStrip(bubble, snapshot);
             BuildBattleAgendaStrip(bubble, snapshot, hasEvent ? 62f : 10f, false);
-            float cursor = hasEvent ? 142f : 92f;
+            float cursor = (hasEvent ? 62f : 10f) + (snapshot.ActiveAgenda == null ? 0f : 78f);
             string phase = snapshot.IsFinalReview
                 ? snapshot.StageLabel + "  //  ROUND " + (snapshot.QuestionIndex + 1).ToString("00")
                 : "第 " + (snapshot.QuestionIndex + 1).ToString("00") + " 问  /  QUESTION";
+            if (question.Stamp == "实务") phase = snapshot.Resume.Role + "  /  现场判断";
             if (snapshot.InterviewerFocus != InterviewerFocus.None)
             {
                 phase += "  ·  " + snapshot.InterviewerFocusLabel;
@@ -3529,21 +3124,25 @@ namespace InterviewSimulator.UI
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold);
-            UiFactory.Text(
+            Text prompt = UiFactory.Text(
                 bubble,
                 "Question",
                 "“" + question.Prompt + "”",
                 16f,
                 cursor + 25f,
                 500f,
-                hasEvent ? 94f : 118f,
+                0f,
                 question.Prompt.Length > 44 ? 20 : 23,
                 UiFactory.Ink,
                 font,
                 TextAnchor.UpperLeft,
                 FontStyle.Bold,
                 1.08f);
-            UiFactory.Image(bubble, "QuestionRule", 16f, bubbleHeight - 78f, 500f, 1.5f, UiFactory.WithAlpha(UiFactory.Ink, 0.18f));
+            float promptTop = cursor + 25f;
+            float promptHeight = FitSpeechText(prompt, 372f - promptTop - 70f, 17);
+            float bubbleHeight = promptTop + promptHeight + 70f;
+            FrameSpeech(bubble, UiFactory.WithAlpha(accent, 0.98f), bubbleHeight);
+            UiFactory.Image(bubble, "QuestionRule", 16f, bubbleHeight - 58f, 500f, 1.5f, UiFactory.WithAlpha(UiFactory.Ink, 0.18f));
             string focusMeta = snapshot.InterviewerFocus == InterviewerFocus.None
                 ? (snapshot.IsFinalReview
                     ? snapshot.FinalReviewEffect
@@ -3557,13 +3156,13 @@ namespace InterviewSimulator.UI
                 "QuestionMeta",
                 focusMeta,
                 16f,
-                bubbleHeight - 70f,
+                bubbleHeight - 50f,
                 322f,
-                40f,
+                34f,
                 10,
                 UiFactory.InkSoft,
                 font,
-                TextAnchor.UpperLeft,
+                TextAnchor.MiddleLeft,
                 FontStyle.Bold);
             Text questionMeta = bubble.Find("QuestionMeta").GetComponent<Text>();
             questionMeta.resizeTextForBestFit = true;
@@ -3578,7 +3177,7 @@ namespace InterviewSimulator.UI
             }
             RectTransform hand = BuildBattleHand(panel);
             float handWidth = panel.rect.width;
-            float handStart = (handWidth - 726f) * 0.5f;
+            float handStart = (handWidth - 782f) * 0.5f;
             for (int i = 0; i < answerOrder.Count; i++)
             {
                 AnswerKind kind = answerOrder[i];
@@ -3588,7 +3187,7 @@ namespace InterviewSimulator.UI
                     "ABC"[i].ToString(),
                     i,
                     question.GetOption(kind).Text,
-                    handStart + i * 238f,
+                    handStart + i * 266f,
                     444f,
                     250f,
                     322f,
@@ -3599,11 +3198,10 @@ namespace InterviewSimulator.UI
         private void BuildBattleFollowUpPhase(RectTransform panel, QuestionData question, CoreSnapshot snapshot, Color accent)
         {
             AnswerOptionData selected = question.GetOption(snapshot.SelectedKind ?? AnswerKind.Stretch);
-            const float bubbleHeight = 408f;
-            RectTransform bubble = BuildBattleSpeechBubble(panel, UiFactory.Crimson, bubbleHeight);
+            RectTransform bubble = SpeechContent(panel);
             bool hasEvent = BuildBattleEventStrip(bubble, snapshot);
             BuildBattleAgendaStrip(bubble, snapshot, hasEvent ? 62f : 10f, true);
-            float cursor = hasEvent ? 108f : 56f;
+            float cursor = (hasEvent ? 62f : 10f) + (snapshot.ActiveAgenda == null ? 0f : 46f);
             RectTransform spoken = UiFactory.CutPanel(
                 bubble,
                 "PlayedCardEcho",
@@ -3618,28 +3216,15 @@ namespace InterviewSimulator.UI
                 0f,
                 10);
             UiFactory.Image(spoken, "SpokenRail", 0f, 0f, 5f, 54f, UiFactory.Amber);
-            UiFactory.Text(spoken, "SpokenLabel", "你刚才说  /  PLAYED", 12f, 4f, 468f, 16f, 9, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Text spokenText = UiFactory.Text(
-                spoken,
-                "SpokenText",
-                "“" + selected.Text + "”",
-                12f,
-                21f,
-                486f,
-                32f,
-                11,
-                UiFactory.Ink,
-                font,
-                TextAnchor.UpperLeft,
-                FontStyle.Bold,
-                1.02f);
+            Text spokenText = UiFactory.Text(spoken, "SpokenText", "你说：“" + selected.Text + "”",
+                12f, 2f, 486f, 54f, 19, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             spokenText.supportRichText = false;
             spokenText.resizeTextForBestFit = true;
-            spokenText.resizeTextMinSize = 10;
-            spokenText.resizeTextMaxSize = 11;
+            spokenText.resizeTextMinSize = 14;
+            spokenText.resizeTextMaxSize = 19;
             spokenText.verticalOverflow = VerticalWrapMode.Truncate;
             cursor += 64f;
-            UiFactory.Text(bubble, "ProbeLabel", "面试官追问  /  PROBE", 16f, cursor, 496f, 17f, 10, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(bubble, "ProbeLabel", question.Reopened ? "回到此前未核实的问题" : "面试官追问  /  PROBE", 16f, cursor, 496f, 17f, 14, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             cursor += 20f;
             Text replyText = UiFactory.Text(
                 bubble,
@@ -3648,37 +3233,45 @@ namespace InterviewSimulator.UI
                 16f,
                 cursor,
                 490f,
-                49f,
-                15,
+                0f,
+                20,
                 UiFactory.Ink,
                 font,
                 TextAnchor.UpperLeft,
                 FontStyle.Bold,
                 1.04f);
-            replyText.resizeTextForBestFit = true;
-            replyText.resizeTextMinSize = 12;
-            replyText.resizeTextMaxSize = 16;
-            replyText.verticalOverflow = VerticalWrapMode.Truncate;
+            cursor += FitSpeechText(replyText, 68f, 15) + 8f;
             Text probeText = UiFactory.Text(
                 bubble,
                 "ProbeQuestion",
                 snapshot.Result.ProbeQuestion,
                 26f,
-                cursor + 54f,
+                cursor,
                 470f,
-                Mathf.Max(38f, bubbleHeight - 92f - (cursor + 54f)),
-                15,
+                0f,
+                23,
                 UiFactory.Ink,
                 font,
                 TextAnchor.UpperLeft,
                 FontStyle.Bold,
                 1.05f);
-            probeText.resizeTextForBestFit = true;
-            probeText.resizeTextMinSize = 11;
-            probeText.resizeTextMaxSize = 16;
-            probeText.verticalOverflow = VerticalWrapMode.Truncate;
-            UiFactory.Image(bubble, "ProbeQuestionRail", 16f, cursor + 55f, 4f, Mathf.Max(36f, bubbleHeight - 94f - (cursor + 54f)), UiFactory.WithAlpha(UiFactory.Crimson, 0.9f));
+            float probeHeight = FitSpeechText(probeText, 408f - cursor - 62f, 16);
+            float bubbleHeight = cursor + probeHeight + 62f;
+            FrameSpeech(bubble, UiFactory.Crimson, bubbleHeight);
+            UiFactory.Image(bubble, "ProbeQuestionRail", 16f, cursor + 1f, 4f, probeHeight - 2f, UiFactory.WithAlpha(UiFactory.Crimson, 0.9f));
 
+            if (snapshot.Result.Kind != AnswerKind.Stretch)
+            {
+                int count = snapshot.History.Count;
+                bool repeat = !snapshot.CurrentQuestion.HasRubric && count >= 5 && snapshot.History[count-2].Stance == ProbeStance.Evidence &&
+                    snapshot.History[count-4].Stance == ProbeStance.Evidence && snapshot.ActiveTempoCard != TempoCardKind.Portfolio;
+                string note = repeat ? "连续举证收益降低，试试说明边界" :
+                    snapshot.CurrentQuestion.Stamp == "实务" ? "留意面试官补充的现场信息" : "核对原件后再回答   /   TAB";
+                Caption(bubble, IsMobileLayout && !repeat ? "点击左侧查阅原件" : note,18,bubbleHeight-49,322,32,14,UiFactory.Steel);
+            }
+            if (snapshot.Result.Kind == AnswerKind.Stretch)
+                Caption(bubble, snapshot.Result.MatchedProof ? "有同项材料  ·  仍需核实夸大部分" : "缺少同项材料  ·  可主动澄清",
+                    18, bubbleHeight - 49, 322, 32, 14, UiFactory.RedDark);
             AddEvidenceGuardButton(bubble, snapshot, 354f, bubbleHeight - 46f, 172f, 30f);
             if (followUpOrder.Count == 0)
             {
@@ -3686,7 +3279,7 @@ namespace InterviewSimulator.UI
             }
             RectTransform hand = BuildBattleHand(panel);
             float handWidth = panel.rect.width;
-            float handStart = (handWidth - 788f) * 0.5f;
+            float handStart = (handWidth - 902f) * 0.5f;
             for (int i = 0; i < followUpOrder.Count; i++)
             {
                 FollowUpData option = followUpOrder[i];
@@ -3696,7 +3289,7 @@ namespace InterviewSimulator.UI
                     "ABCD"[i].ToString(),
                     i,
                     option.Text,
-                    handStart + i * 190f,
+                    handStart + i * 228f,
                     442f,
                     218f,
                     302f,
@@ -3716,34 +3309,32 @@ namespace InterviewSimulator.UI
         private void BuildBattleOutcomePhase(RectTransform panel, QuestionData question, CoreSnapshot snapshot, Color accent)
         {
             RoundResult round = snapshot.Result;
-            RectTransform bubble = BuildBattleSpeechBubble(panel, UiFactory.WithAlpha(accent, 0.96f), 310f);
+            RectTransform bubble = SpeechContent(panel);
             UiFactory.Text(bubble, "ReactionMeta", "面试官即时反应  /  REACTION", 18f, 16f, 488f, 20f, 10, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Text(bubble, "ReactionMark", "“", 10f, 24f, 46f, 66f, 48, UiFactory.WithAlpha(UiFactory.Ink, 0.18f), font, TextAnchor.MiddleLeft, FontStyle.Bold);
             Text reactionText = UiFactory.Text(
                 bubble,
                 "ReactionText",
-                "“" + round.Reply + "”",
+                "“" + round.Reaction + "”",
                 48f,
                 52f,
                 462f,
-                190f,
-                round.Reply.Length > 46 ? 17 : 21,
+                0f,
+                22,
                 UiFactory.Ink,
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold,
                 1.08f);
-            reactionText.resizeTextForBestFit = true;
-            reactionText.resizeTextMinSize = 14;
-            reactionText.resizeTextMaxSize = 22;
-            reactionText.verticalOverflow = VerticalWrapMode.Truncate;
-            UiFactory.Image(bubble, "ReactionRule", 18f, 262f, 490f, 1.5f, UiFactory.WithAlpha(UiFactory.Ink, 0.20f));
+            float ruleY = 68f + FitSpeechText(reactionText, 190f, 14);
+            FrameSpeech(bubble, UiFactory.WithAlpha(accent, 0.96f), ruleY + 48f);
+            UiFactory.Image(bubble, "ReactionRule", 18f, ruleY, 490f, 1.5f, UiFactory.WithAlpha(UiFactory.Ink, 0.20f));
             UiFactory.Text(
                 bubble,
                 "ReactionFooter",
-                "反应先发生，结果随后落定  /  AFTER THE ANSWER",
+                "核查记录   /   " + snapshot.CurrentQuestion.Topic + "    ·    " + round.FollowUp.Label,
                 18f,
-                270f,
+                ruleY + 8f,
                 490f,
                 20f,
                 10,
@@ -3801,6 +3392,11 @@ namespace InterviewSimulator.UI
                 : round.HasFollowUp && round.FollowUp.Stance == ProbeStance.Boundary
                     ? "界"
                     : round.HasFollowUp && round.FollowUp.Stance == ProbeStance.Deflect ? "?" : "!";
+            if (round.Kind == AnswerKind.Stretch && round.FollowUp.Stance == ProbeStance.Evidence)
+            {
+                outcomeIcon = "?";
+                outcomeAccent = UiFactory.Amber;
+            }
             UiFactory.CutPanel(review, "ReviewIcon", 0f, 3f, 40f, 40f, outcomeAccent, UiFactory.Ink, 2f, true, 3f, 9);
             UiFactory.Text(review, "ReviewIconText", outcomeIcon, 0f, 3f, 40f, 40f, 16, UiFactory.Ink, font, TextAnchor.MiddleCenter, FontStyle.Bold);
             string receiptTitle = round.HasFollowUp ? round.FollowUp.Label : GameRules.GetKindLabel(round.Kind) + " · 已作答";
@@ -3832,20 +3428,10 @@ namespace InterviewSimulator.UI
             UiFactory.Image(board, "OutcomeColumnRule", 528f, 60f, 1.5f, 160f, UiFactory.WithAlpha(UiFactory.Ink, 0.20f));
 
             RectTransform summary = UiFactory.Place(board, "OutcomeSummary", 548f, 54f, 486f, 190f);
-            string resultPressure = round.PressureDelta > 0 ? "+" + round.PressureDelta : round.PressureDelta.ToString();
-            UiFactory.Text(
-                summary,
-                "ReviewDelta",
-                "<color=#A33D35><b>本轮合计</b></color>   <size=17><b>" + FormatDelta(round.Delta, 13) + "</b></size>     <color=#7A4D13>审查 " + resultPressure + " → " + snapshot.Pressure + "</color>",
-                0f,
-                0f,
-                486f,
-                30f,
-                12,
-                UiFactory.Ink,
-                font,
-                TextAnchor.MiddleLeft,
-                FontStyle.Bold);
+            AddReviewChange(summary, 0, "录用", round.ActualDelta.Offer);
+            AddReviewChange(summary, 1, "可信", round.ActualDelta.Trust);
+            AddReviewChange(summary, 2, "诚信", round.ActualDelta.Integrity);
+            AddReviewChange(summary, 3, "审查", round.PressureDelta, snapshot.Pressure);
             Text pressure = UiFactory.Text(
                 summary,
                 "ReviewPressure",
@@ -3946,10 +3532,12 @@ namespace InterviewSimulator.UI
             }
 
             bool last = snapshot.QuestionIndex == snapshot.TotalQuestions - 1;
+            canAdvanceWithSpace = true;
+            string advanceLabel = last ? "查看面试结果" : "收下评语，进入下一问";
             UiFactory.CutButton(
                 summary,
                 "NextButton",
-                last ? "查看面试结果  →" : "收下评语，进入下一问  →",
+                advanceLabel + (IsMobileLayout ? "  →" : "    [空格]  →"),
                 0f,
                 157f,
                 486f,
@@ -3965,6 +3553,25 @@ namespace InterviewSimulator.UI
                 12);
         }
 
+        private void AddReviewChange(RectTransform parent, int index, string label, int change, int? pressure = null)
+        {
+            bool improved = pressure.HasValue ? change < 0 : change > 0;
+            Color ink = change == 0 ? UiFactory.InkSoft : improved ? UiFactory.Hex("#08664E") : UiFactory.RedDark;
+            Color paper = change == 0 ? UiFactory.Hex("#E8E7E1") :
+                improved ? UiFactory.Hex("#D6F4DF") : UiFactory.Hex("#FFE1D9");
+            float width = pressure.HasValue ? 156f : 102f;
+            RectTransform strip = UiFactory.CutPanel(parent, "ReviewDelta" + index, index * 110f,
+                0f, width, 30f, paper, ink, 1f, false, 0f, 6);
+            UiFactory.Text(strip, "Label", label, 8f, 0f, 34f, 28f, 13, ink, font,
+                TextAnchor.MiddleLeft, FontStyle.Bold);
+            string amount = change.ToString("+0;-0;0");
+            if (pressure.HasValue) amount += " → " + pressure.Value;
+            UiFactory.Text(strip, "Change", amount, 41f, 0f, width - 51f, 28f,
+                pressure.HasValue ? 14 : 17, ink, font, TextAnchor.MiddleRight, FontStyle.Bold);
+            UiFactory.Reveal(strip.parent, 0.08f + index * 0.055f,
+                new Vector2(0f, (improved ? -9f : 9f) * UiSettings.MotionScale), 0.21f);
+        }
+
         private void AddBattleHandCard(
             RectTransform panel,
             string name,
@@ -3978,15 +3585,6 @@ namespace InterviewSimulator.UI
             UnityAction commit)
         {
             int fanRow = width < 250f ? 4 : 3;
-            float fanTilt;
-            if (fanRow == 3)
-            {
-                fanTilt = handIndex == 0 ? 8f : handIndex == 1 ? 0f : -8f;
-            }
-            else
-            {
-                fanTilt = handIndex == 0 ? 10f : handIndex == 1 ? 3f : handIndex == 2 ? -3f : -10f;
-            }
             float fanY = fanRow == 3
                 ? (handIndex == 1 ? -12f : 54f)
                 : (handIndex == 1 || handIndex == 2 ? -20f : 50f);
@@ -4053,12 +3651,13 @@ namespace InterviewSimulator.UI
             previewRoot.pivot = new Vector2(0.5f, 0.5f);
             previewRoot.anchoredPosition = new Vector2(previewCenterX, -(170f + previewHeight * 0.5f));
             previewRoot.localEulerAngles = new Vector3(0f, 0f, handIndex == 0 ? -0.8f : handIndex == 3 ? 0.8f : 0f);
-            PopulateBattleCardFace(previewFill, previewWidth, previewHeight, slot, handIndex, bodyText, true);
             CanvasGroup previewGroup = previewRoot.gameObject.AddComponent<CanvasGroup>();
             previewGroup.alpha = 0f;
             previewGroup.interactable = false;
             previewGroup.blocksRaycasts = false;
 
+            float fanTilt = fanRow == 3 ? (1 - handIndex) * 8f :
+                handIndex == 0 ? 10f : handIndex == 1 ? 3f : handIndex == 2 ? -3f : -10f;
             cardFrame.localEulerAngles = new Vector3(0f, 0f, fanTilt);
             if (motion != null)
             {
@@ -4067,6 +3666,15 @@ namespace InterviewSimulator.UI
             HoverPreviewRelay previewRelay = cardFrame.gameObject.AddComponent<HoverPreviewRelay>();
             previewRelay.PreviewRoot = previewRoot;
             previewRelay.PreviewGroup = previewGroup;
+            previewRelay.BuildContent = delegate
+            {
+                PopulateBattleCardFace(previewFill, previewWidth, previewHeight, slot, handIndex, bodyText, true);
+            };
+            handShortcuts[handIndex] = delegate
+            {
+                previewRelay.HideForDrag();
+                PlayCardThen(cardFrame, commit);
+            };
             Graphic releaseLine = null;
             Transform releaseLineTransform = panel.Find("HandReleaseLine");
             if (releaseLineTransform != null)
@@ -4099,7 +3707,7 @@ namespace InterviewSimulator.UI
         {
             float innerWidth = width - 4f;
             float innerHeight = height - 4f;
-            float artHeight = inspect ? 156f : Mathf.Clamp(height * 0.43f, 132f, 148f);
+            float artHeight = inspect ? 156f : Mathf.Clamp(height * 0.30f, 86f, 98f);
             RectTransform artWell = UiFactory.CutPanel(
                 clickable,
                 "BattleCardArtFrame",
@@ -4150,6 +3758,14 @@ namespace InterviewSimulator.UI
                 TextAnchor.MiddleCenter,
                 FontStyle.Bold);
 
+            if (!inspect && !IsMobileLayout)
+            {
+                RectTransform key = UiFactory.CutPanel(clickable, "Shortcut", 15f, 51f,
+                    34f, 23f, UiFactory.Amber, UiFactory.Ink, 2f, false, 0f, 6);
+                UiFactory.Text(key, "Key", "[" + (artIndex + 1) + "]", 0f, 0f, 30f, 19f,
+                    12, UiFactory.Ink, font, TextAnchor.MiddleCenter, FontStyle.Bold);
+            }
+
             float bodyY = artHeight + 16f;
             float bodyHeight = innerHeight - bodyY - 8f;
             RectTransform bodySurface = UiFactory.CutPanel(
@@ -4165,7 +3781,7 @@ namespace InterviewSimulator.UI
                 false,
                 0f,
                 8);
-            int bodyMax = inspect ? 24 : (width < 250f ? 19 : 21);
+            int bodyMax = inspect ? 27 : (width < 250f ? 22 : 24);
             Text body = UiFactory.Text(
                 bodySurface,
                 "BattleCardBody",
@@ -4182,7 +3798,7 @@ namespace InterviewSimulator.UI
                 1.06f);
             body.supportRichText = false;
             body.resizeTextForBestFit = true;
-            body.resizeTextMinSize = inspect ? 16 : (width < 250f ? 13 : 14);
+            body.resizeTextMinSize = inspect ? (bodyText.Length > 48 ? 16 : 20) : (bodyText.Length > 45 ? 16 : 19);
             body.resizeTextMaxSize = bodyMax;
             body.verticalOverflow = VerticalWrapMode.Truncate;
             if (inspect)
@@ -4190,7 +3806,7 @@ namespace InterviewSimulator.UI
                 UiFactory.Text(
                     bodySurface,
                     "InspectHint",
-                    IsMobileLayout ? "按住检视 · 向上拖出" : "悬停检视 · 向上拖出",
+                    IsMobileLayout ? "按住检视 · 向上拖出" : "上拖或按 " + (artIndex + 1) + " 出牌",
                     14f,
                     bodyHeight - 18f,
                     innerWidth - 42f,
@@ -4406,7 +4022,21 @@ namespace InterviewSimulator.UI
                 {
                     ProbeStance stance = round.FollowUp.Stance;
                     key = "outcome:" + snapshot.QuestionIndex + ":" + stance;
-                    if (stance == ProbeStance.Evidence)
+                    if (stance == ProbeStance.Evidence && round.Mechanism.Contains("仍需澄清分工"))
+                    {
+                        mood = InterviewerMood.Curious;
+                        cue = "谁负责执行？";
+                        symbol = "?";
+                        accent = UiFactory.Sky;
+                    }
+                    else if (stance == ProbeStance.Evidence && round.Kind == AnswerKind.Stretch)
+                    {
+                        mood = InterviewerMood.Skeptical;
+                        cue = "这和最初的说法不一样";
+                        symbol = "?";
+                        accent = UiFactory.Amber;
+                    }
+                    else if (stance == ProbeStance.Evidence)
                     {
                         mood = InterviewerMood.Approving;
                         cue = "这点倒是能对上";
@@ -5208,7 +4838,7 @@ namespace InterviewSimulator.UI
         private void PrepareFollowUpOrder(CoreSnapshot snapshot)
         {
             followUpOrder.Clear();
-            followUpOrder.AddRange(GameRules.GetFollowUps(snapshot.Result.Kind, snapshot.InterviewerStyle));
+            followUpOrder.AddRange(GameRules.GetFollowUps(snapshot.Result.Kind, snapshot.InterviewerStyle, snapshot.CurrentQuestion));
             int seed = unchecked(
                 Environment.TickCount * 31 +
                 snapshot.QuestionIndex * 7919 +
@@ -5653,19 +5283,30 @@ namespace InterviewSimulator.UI
                 sourceAngle -= 360f;
             }
 
-            CoreSnapshot before = core.Snapshot();
+            CoreSnapshot before = displayedInterview ?? core.Snapshot();
             deferCardRender = true;
-            commit.Invoke();
-            deferCardRender = false;
+            try
+            {
+                commit.Invoke();
+            }
+            finally
+            {
+                deferCardRender = false;
+            }
+            // Tempo cards can rebuild the stage synchronously.
+            if (revision != stageRevision)
+            {
+                yield break;
+            }
             CoreSnapshot after = core.Snapshot();
 
             bool advanced = before.QuestionIndex != after.QuestionIndex ||
                             before.Phase != after.Phase ||
                             before.SelectedKind != after.SelectedKind;
-            if (!advanced || revision != stageRevision)
+            if (!advanced)
             {
                 cardPlayBusy = false;
-                RenderInterview();
+                RenderInterview(after);
                 yield break;
             }
 
@@ -5683,7 +5324,7 @@ namespace InterviewSimulator.UI
             if (revision == stageRevision)
             {
                 cardPlayBusy = false;
-                RenderInterview();
+                RenderInterview(after);
             }
         }
 
@@ -5726,7 +5367,7 @@ namespace InterviewSimulator.UI
                 UiFactory.WithAlpha(UiFactory.White, 0f));
 
             RectTransform actor = screenRoot.Find(
-                "InterviewPanel/InterviewerStage/InterviewerActor") as RectTransform;
+                "InterviewPanel/InterviewerStage/Seated/InterviewerActor") as RectTransform;
             Vector2 actorBasePosition = actor != null ? actor.anchoredPosition : Vector2.zero;
             Vector3 actorBaseScale = actor != null ? actor.localScale : Vector3.one;
             Vector3 actorBaseEuler = actor != null ? actor.localEulerAngles : Vector3.zero;
@@ -5740,7 +5381,7 @@ namespace InterviewSimulator.UI
 
             float cardWidth = Mathf.Clamp(sourceSize.x, 252f, 360f);
             float cardHeight = Mathf.Clamp(sourceSize.y, 218f, 264f);
-            Vector2 attackPosition = new Vector2(735f, 462f);
+            Vector2 attackPosition = new Vector2(CanvasWidth * 0.51f, CanvasHeight * 0.513f);
 
             int speedLineCount = UiSettings.PerformanceTier <= 0 ? 3 : 6;
             RectTransform[] speedLines = new RectTransform[speedLineCount];
@@ -6101,6 +5742,11 @@ namespace InterviewSimulator.UI
                 debrisSpeeds[i] = 86f + (i % 4) * 24f;
             }
 
+            int pressureShift = after.Pressure - before.Pressure;
+            bool isReply = before.Phase == InterviewPhase.FollowUp;
+            bool mixedFiles = isReply && after.Result != null && after.Result.Mechanism.Contains("材料与项目不符");
+            Color sealAccent = mixedFiles ? UiFactory.Hex("#FF997C") : pressureShift > 0 ? UiFactory.Hex("#FF997C") :
+                pressureShift < 0 ? UiFactory.Hex("#70E6BF") : UiFactory.Amber;
             RectTransform sealFill = UiFactory.CutPanel(
                 fx,
                 "ClashSeal",
@@ -6109,7 +5755,7 @@ namespace InterviewSimulator.UI
                 152f,
                 78f,
                 UiFactory.Steel,
-                UiFactory.Amber,
+                sealAccent,
                 3f,
                 true,
                 8f,
@@ -6133,16 +5779,16 @@ namespace InterviewSimulator.UI
                 UiFactory.WithAlpha(UiFactory.Hex("#426FA7"), 0.8f),
                 UiFactory.WithAlpha(UiFactory.Hex("#142B4B"), 0.96f),
                 false);
-            UiFactory.Image(sealFill, "ClashSealRail", 0f, 0f, 6f, 68f, UiFactory.Amber);
+            UiFactory.Image(sealFill, "ClashSealRail", 0f, 0f, 6f, 68f, sealAccent);
             UiFactory.Text(
                 sealFill,
                 "ClashSealKicker",
-                "COUNTER  /  LIVE CHECK",
+                mixedFiles ? "材料错配" : isReply ? "追问已回应" : "回答已提交",
                 17f,
                 8f,
                 124f,
                 15f,
-                7,
+                10,
                 UiFactory.Ice,
                 font,
                 TextAnchor.MiddleLeft,
@@ -6150,13 +5796,13 @@ namespace InterviewSimulator.UI
             UiFactory.Text(
                 sealFill,
                 "ClashSealText",
-                "当场核验",
+                pressureShift == 0 ? "审查持平" : "审查 " + pressureShift.ToString("+0;-0;0"),
                 15f,
                 23f,
                 130f,
                 34f,
-                21,
-                UiFactory.White,
+                20,
+                sealAccent,
                 font,
                 TextAnchor.MiddleLeft,
                 FontStyle.Bold);
@@ -6165,7 +5811,9 @@ namespace InterviewSimulator.UI
             {
                 sourceGroup.alpha = 0f;
             }
-            float totalDuration = UiSettings.Pace(1.68f);
+            float intensity = Mathf.InverseLerp(0.7f, 1.2f, UiSettings.MotionScale);
+            float totalDuration = UiSettings.Pace(Mathf.Lerp(0.82f, 1.44f, intensity));
+            if (before.QuestionIndex > 1) totalDuration *= 0.78f;
             inputUnlockAt = Mathf.Max(inputUnlockAt, Time.unscaledTime + totalDuration - 0.02f);
             float anticipationEnd = totalDuration * 0.115f;
             float flightEnd = totalDuration * 0.445f;
@@ -6344,7 +5992,7 @@ namespace InterviewSimulator.UI
                     float settle = EaseOutCubic01(Mathf.Clamp01(impact / 0.5f));
                     float exit = SmoothStep01(Mathf.Clamp01((impact - 0.82f) / 0.18f));
                     float decayedHit = Mathf.Exp(-5.8f * impact);
-                    float jitter = Mathf.Sin(impact * 64f) * decayedHit * Mathf.Clamp01(impact / 0.05f);
+                    float jitter = intensity * Mathf.Sin(impact * 64f) * decayedHit * Mathf.Clamp01(impact / 0.05f);
                     if (!impactCuePlayed)
                     {
                         impactCuePlayed = true;
@@ -6372,12 +6020,12 @@ namespace InterviewSimulator.UI
                         veilStrength * (1f - exit));
                     flash.color = UiFactory.WithAlpha(
                         UiFactory.White,
-                        0.17f * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Clamp01(impact / 0.21f)), 0.78f));
+                        0.16f * intensity * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * Mathf.Clamp01(impact / 0.21f))), 0.78f));
 
                     float burstT = Mathf.Clamp01(impact / 0.54f);
                     float burstAlpha = Mathf.Clamp01(Mathf.Clamp01(impact / 0.055f) *
                                                      (1f - SmoothStep01(Mathf.Clamp01((impact - 0.5f) / 0.34f))));
-                    impactGroup.alpha = burstAlpha * 0.94f;
+                    impactGroup.alpha = burstAlpha * Mathf.Lerp(0.28f, 0.94f, intensity);
                     impactRoot.localScale = Vector3.one *
                                              (0.58f + 0.56f * EaseOutCubic01(burstT));
                     impactRoot.localEulerAngles = new Vector3(
@@ -6566,7 +6214,7 @@ namespace InterviewSimulator.UI
             if (core.ChooseAnswer(kind, evidenceGuardEnabled))
             {
                 answerOrder.Clear();
-                PrepareFollowUpOrder(core.Snapshot());
+                followUpOrder.Clear();
                 if (!deferCardRender)
                 {
                     RenderInterview();
@@ -6658,8 +6306,9 @@ namespace InterviewSimulator.UI
             }
             ending = core.EvaluateEnding();
             currentRunPassed = CampaignRules.IsPassingEnding(ending);
-            RecordEnding(ending, core.Snapshot().Stats.Offer);
-            RenderResult();
+            CoreSnapshot finalSnapshot = core.Snapshot();
+            RecordEnding(ending, finalSnapshot.Stats.Offer);
+            RenderResult(finalSnapshot);
         }
 
         private bool InputReady()
@@ -6671,7 +6320,11 @@ namespace InterviewSimulator.UI
 
         private void RenderResult()
         {
-            CoreSnapshot snapshot = core.Snapshot();
+            RenderResult(core.Snapshot());
+        }
+
+        private void RenderResult(CoreSnapshot snapshot)
+        {
             UiAudioBus.PlayMusic(UiMusicMode.Lobby);
             ClearScreen();
             SetCanvasBackdrop(UiFactory.Sky);
@@ -6688,6 +6341,7 @@ namespace InterviewSimulator.UI
             RectTransform resultPanel = UiFactory.CutPanel(screenRoot, "ResultPanel", 42f, 82f, 766f, 804f, UiFactory.Paper, UiFactory.Ink, 3f, true, 10f, 30);
             UiFactory.Image(resultPanel, "PosterSpine", 0f, 16f, 5f, 593f, UiFactory.Crimson);
             RectTransform verdict = UiFactory.CutPanel(resultPanel, "VerdictStamp", 26f, 14f, 164f, 62f, verdictFill, UiFactory.Ink, 3f, true, 5f, 16);
+            UiFactory.Reveal(verdict.parent, 0.18f, new Vector2(0f, 18f * UiSettings.MotionScale), 0.22f);
             verdict.localEulerAngles = new Vector3(0f, 0f, -2.2f);
             UiFactory.Text(verdict, "VerdictValue", ending.Verdict, 0f, 0f, 164f, 62f, 25, UiFactory.Night, font, TextAnchor.MiddleCenter, FontStyle.Bold);
             UiFactory.Text(resultPanel, "ResultCase", resume.Candidate + "  /  " + resume.Company + " · " + resume.Role, 214f, 25f, 520f, 26f, 13, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -6710,28 +6364,28 @@ namespace InterviewSimulator.UI
             RectTransform epilogue = UiFactory.CutPanel(resultPanel, "Epilogue", 28f, 408f, 704f, 116f, epilogueFill, UiFactory.Ink, 3f, true, 7f, 20);
             UiFactory.CutPanel(epilogue, "EpilogueIcon", 18f, 26f, 56f, 56f, UiFactory.WithAlpha(UiFactory.Night, 0.9f), UiFactory.Night, 0f, false, 0f, 12);
             UiFactory.Text(epilogue, "EpilogueIconText", ending.Verdict.Substring(0, 1), 18f, 26f, 56f, 56f, 24, accent, font, TextAnchor.MiddleCenter, FontStyle.Bold);
-            UiFactory.Text(epilogue, "EpilogueLabel", "结局之后  /  AFTERMATH", 92f, 15f, 250f, 20f, 10, UiFactory.Night, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(epilogue, "EpilogueText", ending.Epilogue, 92f, 39f, 588f, 64f, 15, UiFactory.Night, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.11f);
+            UiFactory.Text(epilogue, "EpilogueLabel", "结局之后  /  AFTERMATH", 92f, 15f, 250f, 20f, 14, UiFactory.Night, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(epilogue, "EpilogueText", ending.Epilogue, 92f, 32f, 598f, 77f, 16, UiFactory.Night, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.11f);
 
             RectTransform advice = UiFactory.CutPanel(resultPanel, "AdvicePanel", 28f, 538f, 704f, 78f, UiFactory.SkyPale, UiFactory.Ink, 2f, false, 0f, 16);
             UiFactory.Image(advice, "AdviceRule", 0f, 0f, 6f, 74f, UiFactory.Blue);
-            UiFactory.Text(advice, "AdviceLabel", "本局复盘  /  NOTES", 22f, 9f, 150f, 18f, 9, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(advice, "Advice", ending.Advice, 22f, 30f, 660f, 40f, 12, UiFactory.Ink, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.05f);
+            UiFactory.Text(advice, "AdviceLabel", "本局复盘  /  NOTES", 22f, 5f, 180f, 18f, 14, UiFactory.RedDark, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(advice, "Advice", ending.Advice, 22f, 24f, 660f, 48f, 16, UiFactory.Ink, font, TextAnchor.UpperLeft, FontStyle.Bold, 1.05f);
             string mechanismSummary = snapshot.KeyMechanisms == null || snapshot.KeyMechanisms.Count == 0
                 ? "如实叙事"
                 : string.Join("  ·  ", snapshot.KeyMechanisms.GetRange(0, Math.Min(5, snapshot.KeyMechanisms.Count)).ToArray());
-            UiFactory.Text(resultPanel, "Mechanisms", "<color=#5B6780>本局关键词</color>   " + mechanismSummary, 30f, 631f, 700f, 22f, 11, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(resultPanel, "Mechanisms", "<color=#5B6780>本局关键词</color>   " + mechanismSummary, 30f, 631f, 700f, 22f, 15, UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             int guardCount = snapshot.EvidenceUses > snapshot.SalvageCount
                 ? snapshot.EvidenceUses - snapshot.SalvageCount
                 : 0;
-            Text countSummary = UiFactory.Text(resultPanel, "Counts", "如实 " + snapshot.HonestCount + "  /  精修 " + snapshot.PolishCount + "  /  加戏 " + snapshot.StretchCount + "  /  护盘 " + guardCount + "  /  兑现 " + snapshot.SalvageCount + "  /  失守 " + (snapshot.ContradictionCount + snapshot.DriftCount) + "  /  出牌 " + snapshot.TempoCardUses + "  /  论证 " + snapshot.RhythmCompleted + "  /  熟练 " + snapshot.TempoMasteredPlays + "  /  重排 " + snapshot.RhythmBroken + "  /  突发 " + snapshot.EventSuccesses + "/" + snapshot.EventsResolved, 30f, 654f, 704f, 20f, 9, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Text countSummary = UiFactory.Text(resultPanel, "Counts", "如实 " + snapshot.HonestCount + "  /  精修 " + snapshot.PolishCount + "  /  加戏 " + snapshot.StretchCount + "  /  护盘 " + guardCount + "  /  兑现 " + snapshot.SalvageCount + "  /  失守 " + (snapshot.ContradictionCount + snapshot.DriftCount) + "\n出牌 " + snapshot.TempoCardUses + "  /  论证 " + snapshot.RhythmCompleted + "  /  熟练 " + snapshot.TempoMasteredPlays + "  /  重排 " + snapshot.RhythmBroken + "  /  突发 " + snapshot.EventSuccesses + "/" + snapshot.EventsResolved, 30f, 651f, 704f, 40f, 15, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
             countSummary.resizeTextForBestFit = true;
-            countSummary.resizeTextMinSize = 7;
-            countSummary.resizeTextMaxSize = 9;
+            countSummary.resizeTextMinSize = 12;
+            countSummary.resizeTextMaxSize = 15;
             countSummary.verticalOverflow = VerticalWrapMode.Truncate;
             if (currentLevel == null)
             {
-                UiFactory.CutButton(resultPanel, "Again", "再抽一份简历   →", 28f, 696f, 286f, 58f, UiFactory.Crimson, UiFactory.White, font, StartNewGameFromResult, 17, true, UiFactory.Ink, TextAnchor.MiddleCenter, 20);
+                UiFactory.CutButton(resultPanel, "Again", "换职业再来   →", 28f, 696f, 286f, 58f, UiFactory.Crimson, UiFactory.White, font, StartQuickGame, 17, true, UiFactory.Ink, TextAnchor.MiddleCenter, 20);
                 UiFactory.CutButton(resultPanel, "Home", "返回首页", 328f, 696f, 172f, 58f, UiFactory.White, UiFactory.Ink, font, ShowTitle, 14, false, UiFactory.Ink, TextAnchor.MiddleCenter, 20);
             }
             else
@@ -6746,6 +6400,8 @@ namespace InterviewSimulator.UI
                 UiFactory.CutButton(resultPanel, "CampaignMap", "返回关卡地图", 328f, 696f, 196f, 58f, UiFactory.White, UiFactory.Ink, font, ShowCampaign, 14, false, UiFactory.Ink, TextAnchor.MiddleCenter, 20);
             }
 
+            RouteButton(resultPanel, "ReviewRun", "逐题复盘", 546, 696, 184, 58,
+                UiFactory.Amber, UiFactory.Ink, delegate { ShowRunReview(snapshot); });
             float evidenceHeaderX = CanvasWidth - 606f;
             float evidencePaperX = CanvasWidth - 594f;
             UiFactory.CutPanel(screenRoot, "EvidenceHeaderCard", evidenceHeaderX, 80f, 590f, 88f, UiFactory.Paper, UiFactory.Ink, 2f, false, 0f, 18);
@@ -6778,13 +6434,41 @@ namespace InterviewSimulator.UI
         private void AddResultStat(Transform parent, string name, string label, int value, Color accent, float x, float y)
         {
             UiFactory.Text(parent, name + "Label", label, x, y, 110f, 22f, 11, UiFactory.InkSoft, font, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Text(parent, name + "Value", value.ToString(), x + 130f, y - 7f, 80f, 44f, 35, UiFactory.Ink, font, TextAnchor.MiddleRight, FontStyle.Bold);
+            Text number = UiFactory.Text(parent, name + "Value", "0", x + 130f, y - 7f, 80f, 44f,
+                35, UiFactory.Ink, font, TextAnchor.MiddleRight, FontStyle.Bold);
             UiFactory.Image(parent, name + "Rule", x, y + 44f, 210f, 2f, UiFactory.WithAlpha(UiFactory.Ink, 0.16f));
-            for (int i = 0; i < 10; i++)
+            Image[] segments = new Image[10];
+            for (int i = 0; i < segments.Length; i++)
             {
-                bool filled = value >= (i + 1) * 10;
-                Color segment = filled ? accent : UiFactory.WithAlpha(accent, 0.16f);
-                UiFactory.Image(parent, name + "Segment" + i, x + i * 21f, y + 52f, 16f, 6f, segment);
+                float left = x + i * 21f;
+                UiFactory.Image(parent, name + "Track" + i, left, y + 52f, 16f, 7f, UiFactory.WithAlpha(accent, 0.18f));
+                Image fill = UiFactory.Image(parent, name + "Segment" + i, left, y + 52f, 16f, 7f, accent);
+                fill.rectTransform.sizeDelta = new Vector2(0f, 7f);
+                segments[i] = fill;
+            }
+            float delay = name == "Offer" ? 0.1f : name == "Trust" ? 0.18f : 0.26f;
+            StartCoroutine(RevealScore(number, segments, value, delay, stageRevision));
+        }
+
+        private IEnumerator RevealScore(Text number, Image[] segments, int score, float delay, int revision)
+        {
+            float elapsed = -UiSettings.Pace(delay);
+            float duration = UiSettings.Pace(0.52f * UiSettings.MotionScale);
+            int previous = -1;
+            while (revision == stageRevision && number != null)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                int shown = Mathf.RoundToInt(score * EaseOutCubic01(t));
+                if (shown != previous)
+                {
+                    number.text = shown.ToString();
+                    for (int i = 0; i < segments.Length; i++)
+                        segments[i].rectTransform.sizeDelta = new Vector2(16f * Mathf.Clamp01(shown / 10f - i), 7f);
+                    previous = shown;
+                }
+                if (t >= 1f) yield break;
+                yield return null;
             }
         }
 
@@ -6795,7 +6479,7 @@ namespace InterviewSimulator.UI
             mark.localEulerAngles = new Vector3(0f, 0f, -2f);
             UiFactory.Text(mark, "MarkText", "面", 0f, 0f, markSize, markSize, compact ? 18 : 24, UiFactory.White, font, TextAnchor.MiddleCenter, FontStyle.Bold);
             bool darkBackground = !compact || onDark;
-            UiFactory.Text(parent, "BrandName", "面试模拟器", x + markSize + 12f, y + 4f, 180f, 30f, compact ? 16 : 20, darkBackground ? UiFactory.White : UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Text(parent, "BrandName", "面试对决", x + markSize + 12f, y + 4f, 180f, 30f, compact ? 16 : 20, darkBackground ? UiFactory.White : UiFactory.Ink, font, TextAnchor.MiddleLeft, FontStyle.Bold);
         }
 
         private void AddFeatureChip(Transform parent, string label, float x, float y, float width, Color fill)

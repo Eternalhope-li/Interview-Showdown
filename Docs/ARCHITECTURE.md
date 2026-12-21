@@ -1,4 +1,4 @@
-# 面试模拟器：架构与发布缺口
+# 面试对决：架构与发布缺口
 
 ## 当前目标
 
@@ -8,6 +8,14 @@
 2. 玩家进度和设置升级、断电或单文件损坏后仍能恢复。
 3. 新关卡、题目、角色、音频和语言可以增量加入，不必反复修改主流程。
 4. UI 可以继续拆分，但在拆分前先固定边界，避免一次大改引入视觉和流程回归。
+
+## 岗位题库与简历分工
+
+每个岗位在 `Assets/InterviewContent/drills.json` 中有一个独立数组，键名必须和 `JobCatalog` 的岗位名一致。每组至少三道题。主问题和实务追问在全库分别去重。新增岗位时同步更新目录和校验脚本中的岗位总数。
+
+每题填写情境 `Situation`、合适方案 `Action`、备选方案 `Alternative`、追问 `Probe`、核查方法 `Check` 和容易混淆的判断依据 `Proxy`。需要额外情报时成对填写 `Twist` 和 `Reserve`。改完运行 `Tools/verify_project.ps1`。构建时还会检查每局三题是否都来自当前岗位，并逐个检查回答分支是否出现重复选项。
+
+`JobDrill.Insert` 只接收目标岗位的题目，按本局种子无放回抽三题。其余五轮保留两段经历。扩展简历在 `ResumeCases.AddBackground` 中追问本人工作，在 `ResumeCases.Credit` 中核实协作项目的署名权限。两处都要保持问题、简历原件和可得分回答一致。
 
 ## 依赖方向
 
@@ -75,7 +83,7 @@ InterviewSimulator.Core   InterviewSimulator.Persistence
 
 ### 内容进入游戏
 
-1. `ResumeLibrary` 从 `Resources/Data/resumes.json` 反序列化。
+1. `ResumeLibrary` 从 `InterviewContent/resumes.json` 反序列化。
 2. `ContentValidator.ValidateProductionContent()` 要求 5 份简历、每份 12 题，并核对字段、枚举、目标落点、重复 ID/Topic 和资源名格式。
 3. 校验失败时抛出包含字段路径的完整错误，不把半坏数据交给规则层。
 4. Windows 构建开始前，`ProjectBuilder.ValidateRuntimeContent()` 会真实执行这一条加载路径。

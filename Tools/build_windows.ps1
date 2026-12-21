@@ -3,9 +3,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+& (Join-Path $PSScriptRoot "prepare_content_key.ps1")
 $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $buildDirectory = [System.IO.Path]::GetFullPath((Join-Path $projectRoot "Builds\Windows"))
-$output = Join-Path $buildDirectory "面试模拟器.exe"
+$output = Join-Path $buildDirectory "面试对决.exe"
 $logDir = Join-Path $projectRoot "Tools\Logs"
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $logPath = Join-Path $logDir "build_windows.log"
@@ -17,7 +18,7 @@ if (-not $buildDirectory.StartsWith($projectPrefix, [System.StringComparison]::O
     throw "Refusing to clean a build directory outside the project: $buildDirectory"
 }
 
-$running = @(Get-Process -Name "面试模拟器" -ErrorAction SilentlyContinue)
+$running = @(Get-Process -Name "面试对决" -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
     throw "Close the running game before building: $($running[0].Path)"
 }
@@ -66,7 +67,7 @@ if (-not (Test-Path -LiteralPath $output)) {
 $requiredBuildFiles = @(
     $output,
     (Join-Path $buildDirectory "UnityPlayer.dll"),
-    (Join-Path $buildDirectory "面试模拟器_Data\Managed\Assembly-CSharp.dll")
+    (Join-Path $buildDirectory "面试对决_Data\Managed\Assembly-CSharp.dll")
 )
 foreach ($requiredFile in $requiredBuildFiles) {
     if (-not (Test-Path -LiteralPath $requiredFile)) {

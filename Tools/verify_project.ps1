@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing.Common
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$dataPath = Join-Path $projectRoot "Assets\Resources\Data\resumes.json"
+$dataPath = Join-Path $projectRoot "Assets\InterviewContent\resumes.json"
 $artDir = Join-Path $projectRoot "Assets\Resources\Art\Seedream"
 $manifestPath = Join-Path $PSScriptRoot "seedream-assets.json"
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -72,7 +72,7 @@ if ($projectBuilderText -notmatch "PlayerSettings\.forceSingleInstance\s*=\s*tru
     throw "Windows player hardening settings are missing from ProjectBuilder."
 }
 $buildScriptText = Get-Content -LiteralPath (Join-Path $projectRoot "Tools\build_windows.ps1") -Raw -Encoding UTF8
-if ($buildScriptText -notmatch 'Get-Process -Name "面试模拟器"' -or
+if ($buildScriptText -notmatch 'Get-Process -Name "面试对决"' -or
     $buildScriptText -notmatch 'Remove-Item -LiteralPath \$buildDirectory -Recurse -Force' -or
     $buildScriptText -notmatch 'UnityPlayer\.dll' -or
     $buildScriptText -notmatch 'Assembly-CSharp\.dll') {
@@ -127,10 +127,10 @@ foreach ($entry in $expectedIcons.GetEnumerator()) {
         $iconImage.Dispose()
     }
     $iconMetaText = Get-Content -LiteralPath ($iconPath + ".meta") -Raw -Encoding UTF8
-    if ($iconMetaText -notmatch "(?m)^\s+enableMipMap: 0$" -or
-        $iconMetaText -notmatch "(?m)^\s+nPOTScale: 0$" -or
-        $iconMetaText -notmatch "(?m)^\s+textureCompression: 0$" -or
-        $iconMetaText -notmatch "(?m)^\s+compressionQuality: 100$") {
+    if ($iconMetaText -notmatch "(?m)^\s+enableMipMap: 0\r?$" -or
+        $iconMetaText -notmatch "(?m)^\s+nPOTScale: 0\r?$" -or
+        $iconMetaText -notmatch "(?m)^\s+textureCompression: 0\r?$" -or
+        $iconMetaText -notmatch "(?m)^\s+compressionQuality: 100\r?$") {
         throw "Windows application icon must preserve exact dimensions and lossless color: $iconPath.meta"
     }
 }
@@ -183,8 +183,8 @@ if ($coreTestText -notmatch "DisplayResolutionOptions\.cs") {
 }
 
 $data = Get-Content -LiteralPath $dataPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($data.Items.Count -ne 5) {
-    throw "Expected 5 resumes, found $($data.Items.Count)."
+if ($data.Items.Count -ne 8) {
+    throw "Expected 8 resumes, found $($data.Items.Count)."
 }
 
 $questionCount = 0
@@ -215,6 +215,9 @@ foreach ($resume in $data.Items) {
     $portraits += $resume.InterviewerPortrait
     foreach ($question in $resume.Questions) {
         $questionCount += 1
+        foreach ($field in @("CheckPoint", "EvidenceLine", "Challenge")) {
+            if ([string]::IsNullOrWhiteSpace($question.$field)) { throw "Missing $field in $($question.Topic)" }
+        }
         if ([string]::IsNullOrWhiteSpace($question.Topic) -or $topics.ContainsKey($question.Topic)) {
             throw "Resume $($resume.Id) has an empty or duplicate question topic: '$($question.Topic)'."
         }
@@ -237,10 +240,55 @@ foreach ($resume in $data.Items) {
     }
 }
 
-if ($questionCount -ne 60) {
-    throw "Expected 60 questions across all resumes, found $questionCount."
+if ($questionCount -ne 96) {
+    throw "Expected 96 questions across all resumes, found $questionCount."
 }
 
+$cases = @(Get-Content (Join-Path $projectRoot "Assets/InterviewContent/cases.json") -Raw -Encoding UTF8 | ConvertFrom-Json)
+if ($cases.Count -ne 136) { throw "Expected 136 additional candidate records." }
+$lookup = @{}
+foreach ($case in $cases) {
+    foreach ($field in "Id","Family","Candidate","Record","Project","Task","Metric","Caveat","Prompt","Plan","Background","Education","City","Company","Period","Employer","Position","Expertise","Partner","Portrait","Test","Trap","Clue","Dilemma","Action","Shortcut") {
+        if ([string]::IsNullOrWhiteSpace($case.$field)) { throw "Missing $field for $($case.Id)" }
+    }
+    if ($lookup.ContainsKey($case.Id) -or $case.Id -in $data.Items.Id) { throw "Duplicate ID: $($case.Id)" }
+    $lookup[$case.Id] = $case
+    $portraits += $case.Portrait
+}
+foreach ($resume in $data.Items) {
+    if (@($cases | Where-Object Family -eq $resume.Id).Count -ne 8) { throw "Invalid pool for $($resume.Id)" }
+}
+foreach ($track in "teacher","accounting","food", "hotel", "logistics", "factory", "retail", "farm") {
+    if (@($cases | Where-Object Family -eq $track).Count -ne 9) { throw "Invalid pool for $track" }
+}
+foreach ($case in $cases) {
+    $paired = $lookup[$case.Partner]
+    if (!$paired -or $paired.Family -ne $case.Family -or $paired.Record -eq $case.Record) { throw "Invalid partner project: $($case.Id)" }
+}
+# The editor also checks these titles against JobCatalog when building a player.
+$roleBank = Get-Content -LiteralPath (Join-Path $projectRoot "Assets/InterviewContent/drills.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$roles = @($roleBank.PSObject.Properties)
+if ($roles.Count -ne 192) { throw "Expected 192 role banks, found $($roles.Count)." }
+$uniqueFields = @{}
+foreach ($field in @("Situation", "Probe")) {
+    $uniqueFields[$field] = [System.Collections.Generic.HashSet[string]]::new()
+}
+foreach ($role in $roles) {
+    if ($role.Name.StartsWith("@") -or @($role.Value).Count -lt 3) {
+        throw "Expected at least three dedicated drills for $($role.Name)."
+    }
+    foreach ($drill in $role.Value) {
+        if ($null -ne $drill.Related) { throw "Shared drill reference in $($role.Name)." }
+        foreach ($field in @("Situation", "Probe", "Action", "Alternative", "Check", "Proxy")) {
+            $line = ([string]$drill.$field).Trim().TrimEnd([char]0xff1f, [char]63)
+            if (!$line -or ($uniqueFields.ContainsKey($field) -and !$uniqueFields[$field].Add($line))) {
+                throw "Missing or repeated $field in $($role.Name) / $line"
+            }
+        }
+    }
+}
+Write-Host "ROLE DATA OK: $($roles.Count) roles, $($uniqueFields.Situation.Count) unique drills and probes."
+Write-Host "CASE DATA OK: 136 linked profiles plus 8 base resumes across 16 tracks."
 $pngFiles = @(Get-ChildItem -LiteralPath $artDir -Filter "*.png" -File)
 if ($manifest.Count -lt 1) {
     throw "Seedream manifest is empty."
@@ -266,10 +314,10 @@ foreach ($png in $pngFiles) {
         $image.Dispose()
     }
     $metaText = Get-Content -LiteralPath ($png.FullName + ".meta") -Raw -Encoding UTF8
-    if ($metaText -notmatch "(?m)^\s+enableMipMap: 0$" -or
-        $metaText -notmatch "(?m)^\s+textureCompression: 0$" -or
-        $metaText -notmatch "(?m)^\s+compressionQuality: 100$" -or
-        $metaText -notmatch "(?m)^\s+maxTextureSize: 4096$") {
+    if ($metaText -notmatch "(?m)^\s+enableMipMap: 0\r?$" -or
+        $metaText -notmatch "(?m)^\s+textureCompression: 0\r?$" -or
+        $metaText -notmatch "(?m)^\s+compressionQuality: 100\r?$" -or
+        $metaText -notmatch "(?m)^\s+maxTextureSize: 4096\r?$") {
         throw "High-quality texture import settings are missing: $($png.Name).meta"
     }
 }

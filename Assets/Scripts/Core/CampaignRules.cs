@@ -226,6 +226,52 @@ namespace InterviewSimulator.Core
                 {
                     selected.Add(resume.Questions[indices[i]]);
                 }
+                // Dual-project papers always cover both responsibilities and the two distinct records.
+                if (targetCount == 8 && !string.IsNullOrEmpty(resume.Questions[0].WrongEvidence))
+                {
+                    selected.Clear();
+                    foreach (string target in new[] { "exp1", "exp2" })
+                    {
+                        var group = new List<QuestionData>();
+                        foreach (int idx in indices)
+                            if (resume.Questions[idx].Target == target) group.Add(resume.Questions[idx]);
+                        bool primary = target == "exp1";
+                        var scenario = group.Find(q => q.Stamp == (primary ? "变更" : "复核"));
+                        var scope = group.Find(q => primary ? q.Stamp == "履历" : q.NeedsBoundary);
+                        if (scenario == null || scope == null) throw new ArgumentException("Incomplete case: " + resume.Id);
+                        group.Remove(scope);
+                        group.Remove(scenario);
+                        // The rebuttal and the live drill use the same experiment: draw only one.
+                        if (!primary)
+                        {
+                            var rebuttal = group.Find(q => q.Stamp == "质询");
+                            if (random.Next(2) == 0) scenario = rebuttal;
+                            group.Remove(rebuttal);
+                        }
+                        selected.Add(scope);
+                        selected.Add(scenario);
+                        // Avoid two prompts that share the same expected follow-up answer.
+                        selected.Add(group[0]);
+                        selected.Add(group.Find(q => q != group[0] &&
+                            (!q.NeedsBoundary || !group[0].NeedsBoundary || q.BoundaryLine != group[0].BoundaryLine) &&
+                            (q.NeedsBoundary || group[0].NeedsBoundary || q.EvidenceLine != group[0].EvidenceLine)));
+                    }
+                    for (int i = selected.Count - 1; i > 0; i--)
+                    {
+                        int swap = random.Next(i+1);
+                        QuestionData tmp = selected[i];
+                        selected[i] = selected[swap];
+                        selected[swap] = tmp;
+                    }
+                    // Keep the shuffled order within each project and alternate their questions.
+                    var first = selected.FindAll(q => q.Target == selected[0].Target);
+                    var second = selected.FindAll(q => q.Target != selected[0].Target);
+                    for (int i = 0; i < first.Count; i++)
+                    {
+                        selected[2*i] = first[i];
+                        selected[2*i+1] = second[i];
+                    }
+                }
                 fallback = selected;
                 if (string.IsNullOrEmpty(avoidSignature) ||
                     QuestionSignature(selected) != avoidSignature)

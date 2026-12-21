@@ -106,8 +106,8 @@ namespace InterviewSimulator.Core
                     {
                         Kind = kind,
                         Id = "track-back",
-                        Title = "上一轮回放",
-                        Rule = "延续上轮口径：可信+6；改口径：诚信-8 审查+6"
+                        Title = "履历回查",
+                        Rule = "同一经历前后一致并答对追问，可信+6。夸大或偏题扣分"
                     };
                 case InterviewEventKind.DetailCheck:
                     return new InterviewEventData
@@ -314,6 +314,36 @@ namespace InterviewSimulator.Core
             return string.Join(",", ids);
         }
 
+        public static bool TempoEffectIsEnhanced(int uses, bool alreadyPlayed)
+        {
+            // The active card has already been counted by UseTempoCard.
+            return uses + (alreadyPlayed ? 0 : 1) >= TempoCardMasteryUses;
+        }
+
+        public static string TempoEffect(TempoCardKind kind, bool enhanced)
+        {
+            int protection = enhanced ? MasteredTempoLossProtection : TempoLossProtection;
+            switch (kind)
+            {
+                case TempoCardKind.Water:
+                    return "审查 −" + (enhanced ? MasteredWaterPressureRelief : WaterPressureRelief) +
+                        "，本轮录用最多 +" + (enhanced ? MasteredWaterOfferCap : WaterOfferCap);
+                case TempoCardKind.Portfolio:
+                    return "证据 +1，兑现时录用 +" + (enhanced ? MasteredPortfolioSalvageOfferBonus : PortfolioSalvageOfferBonus) +
+                        " 可信 +" + (enhanced ? MasteredPortfolioSalvageTrustBonus : PortfolioSalvageTrustBonus);
+                case TempoCardKind.Rehearse:
+                    return "每次录用加分时再 +" + (enhanced ? MasteredTempoPerResponseBonus : TempoPerResponseBonus);
+                case TempoCardKind.Breather:
+                    return "每次审查上升时少加 " + (enhanced ? MasteredTempoPressureRelief : TempoPressureRelief) + " 点";
+                case TempoCardKind.Composure:
+                    return "每次诚信扣分时少扣 " + protection + " 点";
+                case TempoCardKind.Steady:
+                    return "每次可信扣分时少扣 " + protection + " 点";
+                default:
+                    return "";
+            }
+        }
+
         public static TempoCardData GetTempoCard(TempoCardKind kind)
         {
             switch (kind)
@@ -328,8 +358,8 @@ namespace InterviewSimulator.Core
                         Glyph = "缓",
                         FamilyLabel = "稳场",
                         FamilyGlyph = "守",
-                        Rule = "审查 -12\n本轮录用合计至多 +8",
-                        MasteryRule = "熟练：审查 -16 · 录用上限 +10"
+                        Rule = TempoEffect(kind, false),
+                        MasteryRule = TempoEffect(kind, true)
                     };
                 case TempoCardKind.Portfolio:
                     return new TempoCardData
@@ -341,8 +371,8 @@ namespace InterviewSimulator.Core
                         Glyph = "证",
                         FamilyLabel = "举证",
                         FamilyGlyph = "证",
-                        Rule = "证据 +1\n证据兑现额外 录用+3 可信+2",
-                        MasteryRule = "熟练：兑现额外 录用+4 可信+3"
+                        Rule = TempoEffect(kind, false),
+                        MasteryRule = TempoEffect(kind, true)
                     };
                 case TempoCardKind.Rehearse:
                     return new TempoCardData
@@ -354,8 +384,8 @@ namespace InterviewSimulator.Core
                         Glyph = "演",
                         FamilyLabel = "定调",
                         FamilyGlyph = "调",
-                        Rule = "本轮两段回答\n正向录用各 +2",
-                        MasteryRule = "熟练：两段正向录用各 +3"
+                        Rule = TempoEffect(kind, false),
+                        MasteryRule = TempoEffect(kind, true)
                     };
                 case TempoCardKind.Breather:
                     return new TempoCardData
@@ -367,8 +397,8 @@ namespace InterviewSimulator.Core
                         Glyph = "拍",
                         FamilyLabel = "稳场",
                         FamilyGlyph = "守",
-                        Rule = "本轮两段回答\n每次增压根各 -6",
-                        MasteryRule = "熟练：每次增压根各 -9"
+                        Rule = TempoEffect(kind, false),
+                        MasteryRule = TempoEffect(kind, true)
                     };
                 case TempoCardKind.Composure:
                     return new TempoCardData
@@ -380,8 +410,8 @@ namespace InterviewSimulator.Core
                         Glyph = "诚",
                         FamilyLabel = "稳场",
                         FamilyGlyph = "守",
-                        Rule = "本轮两段回答\n诚信损失各 -4",
-                        MasteryRule = "熟练：诚信损失各 -6"
+                        Rule = TempoEffect(kind, false),
+                        MasteryRule = TempoEffect(kind, true)
                     };
                 case TempoCardKind.Steady:
                     return new TempoCardData
@@ -393,8 +423,8 @@ namespace InterviewSimulator.Core
                         Glyph = "稳",
                         FamilyLabel = "稳场",
                         FamilyGlyph = "守",
-                        Rule = "本轮两段回答\n可信损失各 -4",
-                        MasteryRule = "熟练：可信损失各 -6"
+                        Rule = TempoEffect(kind, false),
+                        MasteryRule = TempoEffect(kind, true)
                     };
                 default:
                     return null;
@@ -497,12 +527,17 @@ namespace InterviewSimulator.Core
         {
             switch (resumeId)
             {
-                case "coffee-growth":
+                case "product":
+                case "retail": case "food": case "coffee-growth":
                     return InterviewerStyle.Results;
+                case "farm": case "teacher":
+                case "ux":
                 case "frontend-dev":
                     return InterviewerStyle.Evidence;
                 case "brand-planner":
                     return InterviewerStyle.Narrative;
+                case "factory": case "logistics": case "accounting":
+                case "qa":
                 case "data-analyst":
                     return InterviewerStyle.Risk;
                 default:
@@ -875,6 +910,58 @@ namespace InterviewSimulator.Core
                 BuildDeflect(kind, style),
                 BuildEscalate(kind, style)
             };
+        }
+
+        public static List<FollowUpData> GetFollowUps(AnswerKind kind, InterviewerStyle style, QuestionData question)
+        {
+            List<FollowUpData> options = GetFollowUps(kind, style);
+            if (question == null || string.IsNullOrEmpty(question.EvidenceLine)) return options;
+            string point = question.CheckPoint;
+            foreach (FollowUpData option in options)
+            {
+                switch (option.Stance)
+                {
+                    case ProbeStance.Evidence:
+                        option.Text = question.EvidenceLine;
+                        option.Annotation = point + " · " + question.EvidenceLine;
+                        break;
+                    case ProbeStance.Boundary:
+                        option.Text = !string.IsNullOrEmpty(question.BoundaryLine)
+                            ? (kind == AnswerKind.Stretch ? "我收回刚才的说法。" : "") + question.BoundaryLine
+                            : kind == AnswerKind.Stretch
+                            ? "我收回刚才说满的部分。" + question.Honest.Text
+                            : "说到" + point + "，我能负责的是自己的判断和执行，整体结果不能全算在我头上。";
+                        break;
+                    case ProbeStance.Deflect:
+                        if (!string.IsNullOrEmpty(question.WeakTest))
+                        {
+                            option.Text = question.WeakTest;
+                            option.Annotation = point + " · 验证方法不匹配";
+                            option.Label = "验证偏题";
+                            option.Feedback = "这项检查不能验证刚才的问题。";
+                            break;
+                        }
+                        if (question.Stamp == "署名") option.Text = "大家都参与过，写上小组名称就行。";
+                        else if (question.Stamp == "履历") option.Text = "具体分工记不清了，我可以先介绍单位的惯例。";
+                        else if (question.Stamp == "交接") option.Text = "接手的人如果有疑问，可以随时联系我。";
+                        else if (question.Stamp == "异议") option.Text = "我先留着备注，等开会时再讨论放在哪里。";
+                        else if (question.Stamp == "纠错") option.Text = "先标成待核实，等月底一起处理。";
+                        else if (question.Stamp == "数据") option.Text = "这是当时会上通报的结果，原件我得再找找。";
+                        else option.Text = "关于" + point + "，手头没有完整记录。我想先谈谈整体思路，细节之后再补。";
+                        break;
+                    case ProbeStance.Escalate:
+                        if (!string.IsNullOrEmpty(question.WrongEvidence))
+                        {
+                            option.Text = question.WrongEvidence;
+                            option.Label = "材料错配";
+                            option.Feedback = "提供了另一段项目的记录，无法证明当前回答。";
+                            option.Annotation = point + " · 混用了其他项目的材料";
+                        }
+                        else option.Text = "在" + point + "上我可以独立拍板，整个团队都是按我的办法推进的。";
+                        break;
+                }
+            }
+            return options;
         }
 
         public static string AnswerOrderSignature(List<AnswerKind> options)
@@ -1341,7 +1428,7 @@ namespace InterviewSimulator.Core
                 case InterviewerFocus.Consistency:
                     return "稳定口径额外 录用+1 可信+1 · 切换口径额外 审查+3 可信-2 · 预演牌可抵消切换代价";
                 case InterviewerFocus.Pressure:
-                    return "每次增压根各 +2 · 稳场牌可抵消";
+                    return "每次审查增幅 +2 · 稳场牌可抵消";
                 default:
                     return "尚无追问惯性";
             }

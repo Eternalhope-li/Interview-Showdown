@@ -3,11 +3,13 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $coreDir = Join-Path $projectRoot "Assets\Scripts\Core"
 $paths = @(
     (Join-Path $coreDir "Models.cs"),
+    (Join-Path $coreDir "ResumeCases.cs"),
     (Join-Path $coreDir "ContentValidator.cs"),
     (Join-Path $coreDir "DisplayResolutionOptions.cs"),
     (Join-Path $coreDir "PlayerProfile.cs"),
     (Join-Path $coreDir "GameRules.cs"),
     (Join-Path $coreDir "JobCatalog.cs"),
+    (Join-Path $coreDir "JobDrill.cs"),
     (Join-Path $coreDir "CampaignRules.cs"),
     (Join-Path $coreDir "InterviewGameCore.cs"),
     (Join-Path $coreDir "EndingEvaluator.cs"),
